@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { getTahunAnggaranOptions, useApipStore } from '../store/useApipStore';
 import {
+  AUDITI_CATEGORIES,
+  AuditiCategory,
   IRBAN_OPTIONS,
   IrbanCode,
   JenisPenugasan,
@@ -95,6 +97,7 @@ export const UsulanPenugasanPage: React.FC = () => {
     existing?.opdTargets || [
       {
         id: 't-init-1',
+        kategoriEntitas: initialOpdInIrban?.kategori || 'OPD',
         opdName: initialOpdInIrban?.nama || 'Dinas Kesehatan',
         auditiName: initialOpdInIrban?.pimpinan || 'dr. Dadang Sulaeman, M.Kes.',
         tujuanSppd: `Kantor ${initialOpdInIrban?.nama || 'Dinas Kesehatan'}`,
@@ -293,6 +296,7 @@ export const UsulanPenugasanPage: React.FC = () => {
       ...prev,
       {
         id: `t-${Date.now()}`,
+        kategoriEntitas: nextOpd.kategori || 'OPD',
         opdName: nextOpd.nama,
         auditiName: nextOpd.pimpinan,
         tujuanSppd: `Kantor ${nextOpd.nama}`,
@@ -729,12 +733,32 @@ export const UsulanPenugasanPage: React.FC = () => {
 
               <label className="flex flex-col gap-1.5 md:col-span-2">
                 <span className="font-label text-label-lg text-on-surface">
-                  Dasar Surat Perintah (SP)
+                  Dasar Surat Perintah (SP) <span className="text-on-danger-container">*</span>
                 </span>
+                {settings.dasarSpList && settings.dasarSpList.filter((d) => d.tahunAnggaran === tahunAnggaran && d.aktif).length > 0 && (
+                  <select
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) setDasarSp(val);
+                    }}
+                    aria-label="Pilih dari Dasar SP Terkonfigurasi"
+                    className="w-full h-11 px-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md mb-2 focus:border-primary"
+                  >
+                    <option value="">-- Pilih dari Daftar Dasar SP Terkonfigurasi (TA {tahunAnggaran}) --</option>
+                    {settings.dasarSpList
+                      .filter((d) => d.tahunAnggaran === tahunAnggaran && d.aktif)
+                      .map((d) => (
+                        <option key={d.id} value={d.uraian}>
+                          {d.uraian}
+                        </option>
+                      ))}
+                  </select>
+                )}
                 <textarea
                   rows={3}
                   value={dasarSp}
                   onChange={(e) => setDasarSp(e.target.value)}
+                  required
                   className="w-full p-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary"
                 />
               </label>
@@ -855,24 +879,56 @@ export const UsulanPenugasanPage: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <label className="flex flex-col gap-1.5">
                         <span className="font-label text-label-lg text-on-surface">
-                          Pilih Entitas ({irban})
+                          Kategori Entitas / Jenis Auditi <span className="text-on-danger-container">*</span>
+                        </span>
+                        <select
+                          value={target.kategoriEntitas || 'OPD'}
+                          onChange={(e) => {
+                            const cat = e.target.value as AuditiCategory;
+                            const matching = masterOpd.filter((o) => o.kategori === cat);
+                            const first = matching[0];
+                            setOpdTargets((prev) =>
+                              prev.map((t) =>
+                                t.id === target.id
+                                  ? {
+                                      ...t,
+                                      kategoriEntitas: cat,
+                                      opdName: first?.nama || '',
+                                      auditiName: first?.pimpinan || '',
+                                      tujuanSppd: first ? `Kantor ${first.nama}` : '',
+                                      alamat: first?.alamat || '',
+                                    }
+                                  : t
+                              )
+                            );
+                          }}
+                          className="w-full h-11 px-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary"
+                        >
+                          {AUDITI_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="flex flex-col gap-1.5">
+                        <span className="font-label text-label-lg text-on-surface">
+                          Pilih Data Entitas / Objek Sasaran ({irban})
                         </span>
                         <select
                           value={target.opdName}
                           onChange={(e) => handleOpdChange(target.id, e.target.value)}
                           className="w-full h-11 px-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary"
                         >
-                          {!isTargetInIrban && target.opdName && (
-                            <option value={target.opdName}>
-                              {target.opdName} (di luar {irban})
-                            </option>
-                          )}
-                          {irbanOpdOptions.map((o) => (
-                            <option key={o.id} value={o.nama}>
-                              [{o.kategori}
-                              {o.jenjang ? ` · ${o.jenjang}` : ''}] {o.nama}
-                            </option>
-                          ))}
+                          <option value="">-- Pilih Objek Sasaran --</option>
+                          {masterOpd
+                            .filter((o) => !target.kategoriEntitas || o.kategori === target.kategoriEntitas)
+                            .map((o) => (
+                              <option key={o.id} value={o.nama}>
+                                {o.nama} {o.wilayahIrban ? `(${o.wilayahIrban})` : ''}
+                              </option>
+                            ))}
                         </select>
                       </label>
                     <label className="flex flex-col gap-1.5">

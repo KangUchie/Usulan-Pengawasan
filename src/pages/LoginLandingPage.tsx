@@ -23,6 +23,7 @@ import {
   normalizeNip,
   verifyUserPassword,
 } from '../utils/userProfilesSync';
+import inspekturSumedangImage from '../assets/images/inspektorat_daerah_sumedang.png';
 import sumedangHero from '../assets/images/sumedang_civic_hero_1798547980834.jpg';
 import msrLogo from '../assets/images/msr_logo_clean_1798536070572.jpg';
 
@@ -263,13 +264,6 @@ export const LoginLandingPage: React.FC = () => {
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Alur Kerja
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('hak-akses')}
-              className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Hak Akses
             </button>
             <button
               type="button"
@@ -554,8 +548,8 @@ export const LoginLandingPage: React.FC = () => {
             {/* Right Column: Civic Architectural Visual */}
             <div className="lg:col-span-6 relative rounded-lg overflow-hidden border border-outline bg-gradient-to-br from-[#101B3D] via-[#1C336B] to-[#2457D6] min-h-[320px] lg:min-h-[540px] flex flex-col justify-end">
               <img
-                src={sumedangHero}
-                alt="Gedung perkantoran pemerintahan Kabupaten Sumedang dengan latar perbukitan hijau"
+                src={inspekturSumedangImage}
+                alt="Gedung Kantor Inspektorat Daerah Kabupaten Sumedang"
                 referrerPolicy="no-referrer"
                 className="absolute inset-0 w-full h-full object-cover object-center"
               />
@@ -644,86 +638,6 @@ export const LoginLandingPage: React.FC = () => {
                   <p className="text-[14px] leading-[1.6] text-on-surface-variant">{step.desc}</p>
                 </article>
               ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Section 02: Live Permission Matrix */}
-        <section id="hak-akses" className="border-t border-outline bg-background scroll-mt-16">
-          <div className="max-w-[1280px] mx-auto px-6 py-12 lg:py-16 flex flex-col gap-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="max-w-2xl flex flex-col gap-2">
-                <p className="text-[13px] font-semibold text-primary">02. Matriks Hak Akses</p>
-                <h2 className="font-headline text-[24px] lg:text-[28px] font-bold tracking-tight text-on-surface text-balance">
-                  Pembagian contoh kewenangan untuk 6 peran APIP
-                </h2>
-                <p className="text-[14px] leading-[1.6] text-on-surface-variant">
-                  Tabel ini membaca langsung konfigurasi hak akses aktif di aplikasi dan dapat
-                  disesuaikan kembali oleh Admin kapan saja.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => scrollToSection('login-panel')}
-                className="px-4 py-2 rounded-md border border-outline bg-surface text-on-surface text-[13px] font-semibold hover:bg-hover-tint transition-colors whitespace-nowrap shrink-0"
-              >
-                Pilih Peran &amp; Masuk
-              </button>
-            </div>
-
-            <div className="overflow-x-auto rounded-lg border border-outline bg-surface">
-              <table className="w-full text-left border-collapse min-w-[820px]">
-                <thead className="bg-navy-header text-on-navy-header">
-                  <tr>
-                    <th className="px-4 py-3 text-[12px] font-semibold">Modul / Kewenangan</th>
-                    {SAMPLE_ROLES.map((spec) => (
-                      <th
-                        key={spec.role}
-                        className="px-3 py-3 text-[12px] font-semibold text-center whitespace-nowrap"
-                      >
-                        {spec.displayName}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline">
-                  {PERMISSION_DEFINITIONS.map((perm) => (
-                    <tr key={perm.key} className="hover:bg-hover-tint/70">
-                      <td className="px-4 py-3 text-[13px] text-on-surface">
-                        <span className="font-medium">{perm.label}</span>
-                        <span className="text-on-surface-variant text-[12px]">
-                          {' '}
-                          <span aria-hidden="true">·</span> {perm.group}
-                        </span>
-                      </td>
-                      {SAMPLE_ROLES.map((spec) => {
-                        const allowed = (rolePermissions[spec.role] || []).includes(perm.key);
-                        return (
-                          <td key={spec.role} className="px-3 py-3 text-center">
-                            {allowed ? (
-                              <span
-                                className="inline-flex items-center justify-center text-success"
-                                title={`${spec.displayName}: diizinkan`}
-                                aria-label="Diizinkan"
-                              >
-                                <Check className="w-4 h-4" strokeWidth={2.75} aria-hidden={true} />
-                              </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center justify-center text-on-surface-variant/40"
-                                title={`${spec.displayName}: tidak diizinkan`}
-                                aria-label="Tidak diizinkan"
-                              >
-                                <Minus className="w-4 h-4" aria-hidden={true} />
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </div>
         </section>

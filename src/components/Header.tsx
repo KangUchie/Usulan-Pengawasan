@@ -168,8 +168,10 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, onInspect }) =
           <select
             id="tahun-anggaran"
             value={tahunAnggaran}
+            disabled={activeUser.role !== 'Admin'}
+            title={activeUser.role !== 'Admin' ? 'Tahun Anggaran dikunci dan diatur oleh Admin' : 'Pilih Tahun Anggaran'}
             onChange={(e) => setTahunAnggaran(Number(e.target.value))}
-            className="border-0 bg-transparent p-0 pr-1 font-label text-label-lg text-on-surface focus:outline-none focus:ring-0 tabular-nums cursor-pointer"
+            className="border-0 bg-transparent p-0 pr-1 font-label text-label-lg text-on-surface focus:outline-none focus:ring-0 tabular-nums cursor-pointer disabled:opacity-80 disabled:cursor-not-allowed"
           >
             {yearOptions.map((y) => (
               <option key={y} value={y}>

@@ -32,8 +32,9 @@ import { BackupPayload } from '../types';
 import { RoleAccessPanel } from '../components/settings/RoleAccessPanel';
 import { AuditLogPanel } from '../components/settings/AuditLogPanel';
 import { DocumentTemplatePanel } from '../components/settings/DocumentTemplatePanel';
+import { DasarSpPanel } from '../components/settings/DasarSpPanel';
 
-type SettingsTab = 'lembaga' | 'instansi' | 'templates' | 'roles' | 'audit' | 'backup';
+type SettingsTab = 'lembaga' | 'instansi' | 'templates' | 'dasar-sp' | 'roles' | 'audit' | 'backup';
 
 const MAX_KOP_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_LOGO_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
@@ -432,6 +433,12 @@ export const PengaturanPage: React.FC = () => {
       badge: docTemplates.filter((t) => t.enabled).length,
     },
     {
+      id: 'dasar-sp',
+      label: 'Dasar Surat Perintah',
+      icon: <FileText className="w-4 h-4" />,
+      badge: (settings.dasarSpList || []).filter((item) => item.tahunAnggaran === tahunAnggaran && item.aktif).length,
+    },
+    {
       id: 'roles',
       label: 'Role & Hak Akses',
       icon: <ShieldCheck className="w-4 h-4" />,
@@ -513,6 +520,9 @@ export const PengaturanPage: React.FC = () => {
 
       {/* TAB: TEMPLATE DOKUMEN */}
       {activeTab === 'templates' && <DocumentTemplatePanel />}
+
+      {/* TAB: DASAR SP */}
+      {activeTab === 'dasar-sp' && <DasarSpPanel />}
 
       {/* TAB: ROLE & HAK AKSES */}
       {activeTab === 'roles' && <RoleAccessPanel />}

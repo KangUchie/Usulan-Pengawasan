@@ -1087,19 +1087,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                 className="h-10 pl-9 pr-3.5 rounded border border-outline bg-background text-on-surface placeholder:text-on-surface-variant font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none w-64"
               />
             </div>
-            {canAccessRoute('usulan') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingAssignmentId(null);
-                  setActiveRoute('usulan');
-                }}
-                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:opacity-95 transition-opacity shadow-sm whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" aria-hidden={true} />
-                <span className="font-label text-label-lg">Buat Usulan Baru</span>
-              </button>
-            )}
           </div>
         </div>
 

@@ -223,8 +223,17 @@ export interface TeamMember {
   days: number;
 }
 
+export interface DasarSpItem {
+  id: string;
+  tahunAnggaran: number;
+  nomorUrut: number;
+  uraian: string;
+  aktif: boolean;
+}
+
 export interface OpdTarget {
   id: string;
+  kategoriEntitas?: AuditiCategory;
   opdName: string;
   auditiName: string;
   tujuanSppd: string;
@@ -397,6 +406,7 @@ export interface AppSettings {
   kopDinasUseInDocx: boolean;
   logoAplikasiDataUrl?: string;
   logoAplikasiFileName?: string;
+  dasarSpList?: DasarSpItem[];
 }
 
 export interface BackupPayload {

@@ -182,6 +182,36 @@ export const INITIAL_SETTINGS: AppSettings = {
   gdriveFolderName: 'PENUGASAN_APIP_SUMEDANG',
   gdriveAutoUpload: false,
   kopDinasUseInDocx: true,
+  dasarSpList: [
+    {
+      id: 'dsp-2027-1',
+      tahunAnggaran: 2027,
+      nomorUrut: 1,
+      uraian: 'Program Kerja Pengawasan Tahunan (PKPT) Inspektorat Daerah Kabupaten Sumedang Tahun 2027 Nomor 700.1/PKPT/2027.',
+      aktif: true,
+    },
+    {
+      id: 'dsp-2027-2',
+      tahunAnggaran: 2027,
+      nomorUrut: 2,
+      uraian: 'Keputusan Bupati Sumedang Nomor 15 Tahun 2027 tentang Penugasan Pengawasan Keuangan dan Kinerja Daerah.',
+      aktif: true,
+    },
+    {
+      id: 'dsp-2028-1',
+      tahunAnggaran: 2028,
+      nomorUrut: 1,
+      uraian: 'Program Kerja Pengawasan Tahunan (PKPT) Inspektorat Daerah Kabupaten Sumedang Tahun 2028 Nomor 700.1/PKPT/2028.',
+      aktif: true,
+    },
+    {
+      id: 'dsp-2029-1',
+      tahunAnggaran: 2029,
+      nomorUrut: 1,
+      uraian: 'Program Kerja Pengawasan Tahunan (PKPT) Inspektorat Daerah Kabupaten Sumedang Tahun 2029 Nomor 700.1/PKPT/2029.',
+      aktif: true,
+    },
+  ],
 };
 
 const RAW_INITIAL_MASTER_OPD: MasterOpd[] = [

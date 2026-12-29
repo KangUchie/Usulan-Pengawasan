@@ -2764,15 +2764,23 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateSettings = useCallback(
     (partial: Partial<AppSettings>) => {
-      setState((prev) => ({
-        ...prev,
-        settings: normalizeSettings({ ...prev.settings, ...partial }),
-        auditLogs: appendAuditEntry(prev, {
-          category: 'Pengaturan',
-          action: 'Memperbarui Pengaturan Sistem',
-          detail: 'Identitas instansi, tahun anggaran, atau konfigurasi dokumen diperbarui.',
-        }),
-      }));
+      setState((prev) => {
+        const nextSettings = normalizeSettings({ ...prev.settings, ...partial });
+        const nextTahun =
+          partial.defaultTahunAnggaran !== undefined
+            ? nextSettings.defaultTahunAnggaran
+            : prev.tahunAnggaran;
+        return {
+          ...prev,
+          tahunAnggaran: nextTahun,
+          settings: nextSettings,
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Pengaturan',
+            action: 'Memperbarui Pengaturan Sistem',
+            detail: 'Identitas instansi, tahun anggaran, atau konfigurasi dokumen diperbarui.',
+          }),
+        };
+      });
       showToast('Pengaturan sistem berhasil disimpan.', 'success');
     },
     [appendAuditEntry, showToast]
