@@ -24,7 +24,12 @@ export const AssignmentDetailModal: React.FC<AssignmentDetailModalProps> = ({
   assignment,
   onClose,
 }) => {
-  const { setActiveRoute, openAssignmentForEdit, openAssignmentInGenerator } = useApipStore();
+  const {
+    setActiveRoute,
+    canAccessRoute,
+    openAssignmentForEdit,
+    openAssignmentInGenerator,
+  } = useApipStore();
 
   if (!assignment) return null;
 
@@ -225,33 +230,35 @@ export const AssignmentDetailModal: React.FC<AssignmentDetailModalProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(assignment.status === 'Draft' || assignment.status === 'Dikembalikan') && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  openAssignmentForEdit(assignment.id);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
-              >
-                <Pencil className="w-4 h-4" />
-                <span>Edit Usulan</span>
-              </button>
-            )}
-            {(assignment.status === 'Diajukan' || assignment.status === 'Verifikasi') && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  setActiveRoute('verifikasi');
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
-              >
-                <FileCheck2 className="w-4 h-4" />
-                <span>Buka Verifikasi</span>
-              </button>
-            )}
-            {assignment.status === 'Disetujui' && (
+            {(assignment.status === 'Draft' || assignment.status === 'Dikembalikan') &&
+              canAccessRoute('usulan') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    openAssignmentForEdit(assignment.id);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
+                >
+                  <Pencil className="w-4 h-4" />
+                  <span>Edit Usulan</span>
+                </button>
+              )}
+            {(assignment.status === 'Diajukan' || assignment.status === 'Verifikasi') &&
+              canAccessRoute('verifikasi') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    setActiveRoute('verifikasi');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
+                >
+                  <FileCheck2 className="w-4 h-4" />
+                  <span>Buka Verifikasi</span>
+                </button>
+              )}
+            {assignment.status === 'Disetujui' && canAccessRoute('nomor-sp') && (
               <button
                 type="button"
                 onClick={() => {
@@ -264,19 +271,20 @@ export const AssignmentDetailModal: React.FC<AssignmentDetailModalProps> = ({
                 <span>Terbitkan Nomor SP</span>
               </button>
             )}
-            {(assignment.status === 'Diterbitkan' || assignment.status === 'Selesai') && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  openAssignmentInGenerator(assignment.id);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Generate Dokumen</span>
-              </button>
-            )}
+            {(assignment.status === 'Diterbitkan' || assignment.status === 'Selesai') &&
+              canAccessRoute('generator') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    openAssignmentInGenerator(assignment.id);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Generate Dokumen</span>
+                </button>
+              )}
           </div>
         </footer>
       </div>

@@ -102,6 +102,7 @@ export const PengaturanPage: React.FC = () => {
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
   const [pendingClearNonMaster, setPendingClearNonMaster] = useState(false);
+  const [clearTargetYear, setClearTargetYear] = useState<number | 'ALL'>('ALL');
   const [yearError, setYearError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,6 +130,54 @@ export const PengaturanPage: React.FC = () => {
     tahunAnggaranMulai: form.tahunAnggaranMulai,
     tahunAnggaranSelesai: form.tahunAnggaranSelesai,
   });
+
+  const clearYearOptions = Array.from(
+    new Set([
+      ...getTahunAnggaranOptions(settings, tahunAnggaran),
+      ...assignments.map((a) => a.tahunAnggaran),
+    ])
+  ).sort((a, b) => a - b);
+
+  const clearStats = (() => {
+    if (clearTargetYear === 'ALL') {
+      return {
+        assignmentsCount: assignments.length,
+        documentsCount: documents.length,
+        notificationsCount: notifications.length,
+        auditLogsCount: auditLogs.length,
+      };
+    }
+    const targetAssignments = assignments.filter((a) => a.tahunAnggaran === clearTargetYear);
+    const targetIds = new Set(targetAssignments.map((a) => a.id));
+    const targetDocs = documents.filter((d) => {
+      if (targetIds.has(d.assignmentId)) return true;
+      if (!assignments.some((a) => a.id === d.assignmentId)) {
+        return d.folderPath.includes(`/${clearTargetYear}/`);
+      }
+      return false;
+    });
+    const targetNotifs = notifications.filter(
+      (n) => n.assignmentId && targetIds.has(n.assignmentId)
+    );
+    return {
+      assignmentsCount: targetAssignments.length,
+      documentsCount: targetDocs.length,
+      notificationsCount: targetNotifs.length,
+      auditLogsCount: 0,
+    };
+  })();
+
+  const clearHasTargetData =
+    clearTargetYear === 'ALL'
+      ? clearStats.assignmentsCount +
+          clearStats.documentsCount +
+          clearStats.notificationsCount +
+          clearStats.auditLogsCount >
+        0
+      : clearStats.assignmentsCount +
+          clearStats.documentsCount +
+          clearStats.notificationsCount >
+        0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1262,30 +1311,72 @@ export const PengaturanPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setPendingClearNonMaster(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded border border-danger bg-surface text-on-danger-container hover:bg-danger-container font-label text-label-sm shrink-0 transition-colors"
-            >
-              <Trash2 className="w-4 h-4" aria-hidden={true} />
-              <span>Hapus Data Selain Master</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="flex items-center gap-2 rounded border border-outline bg-background px-2.5 h-10">
+                <span className="font-label text-[11px] text-on-surface-variant whitespace-nowrap">
+                  Tahun:
+                </span>
+                <select
+                  value={clearTargetYear}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClearTargetYear(val === 'ALL' ? 'ALL' : Number(val));
+                  }}
+                  aria-label="Pilih tahun data operasional yang akan dihapus"
+                  className="border-0 bg-transparent p-0 pr-1 font-label text-label-sm text-on-surface focus:outline-none focus:ring-0 tabular-nums cursor-pointer"
+                >
+                  <option value="ALL">Semua Tahun ({assignments.length})</option>
+                  {clearYearOptions.map((y) => {
+                    const count = assignments.filter((a) => a.tahunAnggaran === y).length;
+                    return (
+                      <option key={y} value={y}>
+                        TA {y} ({count} penugasan)
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={!clearHasTargetData}
+                onClick={() => setPendingClearNonMaster(true)}
+                className="inline-flex items-center gap-2 px-4 h-10 rounded border border-danger bg-surface text-on-danger-container hover:bg-danger-container disabled:opacity-45 disabled:cursor-not-allowed font-label text-label-sm shrink-0 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden={true} />
+                <span>
+                  {clearTargetYear === 'ALL'
+                    ? 'Hapus Semua Selain Master'
+                    : `Hapus Data TA ${clearTargetYear}`}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="rounded-lg border border-danger/40 bg-danger-container/25 p-gutter-md flex flex-col gap-3">
-              <div className="flex items-center gap-2 text-on-danger-container">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden={true} />
-                <span className="font-label text-label-sm uppercase">
-                  Akan Dihapus Permanen
+              <div className="flex items-center justify-between gap-2 text-on-danger-container">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden={true} />
+                  <span className="font-label text-label-sm uppercase">
+                    Akan Dihapus Permanen
+                  </span>
+                </div>
+                <span className="font-label text-[11px] font-semibold">
+                  {clearTargetYear === 'ALL' ? 'Semua Tahun' : `TA ${clearTargetYear}`}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 {[
-                  { label: 'Penugasan', value: assignments.length },
-                  { label: 'Dokumen Hasil', value: documents.length },
-                  { label: 'Notifikasi', value: notifications.length },
-                  { label: 'Log Aktivitas Lama', value: auditLogs.length },
+                  { label: 'Penugasan', value: clearStats.assignmentsCount },
+                  { label: 'Dokumen Hasil', value: clearStats.documentsCount },
+                  { label: 'Notifikasi', value: clearStats.notificationsCount },
+                  {
+                    label:
+                      clearTargetYear === 'ALL'
+                        ? 'Log Aktivitas Lama'
+                        : 'Log Aktivitas (Dipertahankan)',
+                    value: clearStats.auditLogsCount,
+                  },
                 ].map((item) => (
                   <div
                     key={item.label}
@@ -1777,7 +1868,9 @@ export const PengaturanPage: React.FC = () => {
                   id="clear-non-master-title"
                   className="font-headline text-headline-md text-on-surface"
                 >
-                  Hapus Seluruh Data Selain Master?
+                  {clearTargetYear === 'ALL'
+                    ? 'Hapus Seluruh Data Selain Master?'
+                    : `Hapus Data Operasional TA ${clearTargetYear}?`}
                 </h3>
               </div>
               <button
@@ -1790,12 +1883,45 @@ export const PengaturanPage: React.FC = () => {
               </button>
             </div>
 
+            <label className="flex items-center justify-between gap-3 rounded-md border border-outline bg-background px-3.5 py-2.5">
+              <span className="font-label text-label-sm text-on-surface">
+                Pilih Tahun Anggaran
+              </span>
+              <select
+                value={clearTargetYear}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setClearTargetYear(val === 'ALL' ? 'ALL' : Number(val));
+                }}
+                className="h-8 px-2.5 rounded border border-outline bg-surface font-label text-label-sm text-on-surface tabular-nums"
+              >
+                <option value="ALL">Semua Tahun</option>
+                {clearYearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    TA {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <p className="font-body text-body-sm text-on-surface-variant">
-              Tindakan ini akan mengosongkan{' '}
-              <strong className="text-on-surface">{assignments.length} penugasan</strong>,{' '}
-              <strong className="text-on-surface">{documents.length} dokumen hasil</strong>,{' '}
-              <strong className="text-on-surface">{notifications.length} notifikasi</strong>, dan{' '}
-              <strong className="text-on-surface">{auditLogs.length} log aktivitas lama</strong>.
+              {clearTargetYear === 'ALL' ? (
+                <>
+                  Tindakan ini akan mengosongkan{' '}
+                  <strong className="text-on-surface">{clearStats.assignmentsCount} penugasan</strong>,{' '}
+                  <strong className="text-on-surface">{clearStats.documentsCount} dokumen hasil</strong>,{' '}
+                  <strong className="text-on-surface">{clearStats.notificationsCount} notifikasi</strong>, dan{' '}
+                  <strong className="text-on-surface">{clearStats.auditLogsCount} log aktivitas lama</strong>.
+                </>
+              ) : (
+                <>
+                  Tindakan ini hanya menghapus data Tahun Anggaran{' '}
+                  <strong className="text-on-surface">{clearTargetYear}</strong>:{' '}
+                  <strong className="text-on-surface">{clearStats.assignmentsCount} penugasan</strong>,{' '}
+                  <strong className="text-on-surface">{clearStats.documentsCount} dokumen hasil</strong>, dan{' '}
+                  <strong className="text-on-surface">{clearStats.notificationsCount} notifikasi</strong>. Data tahun anggaran lain tetap aman.
+                </>
+              )}
             </p>
 
             <div className="rounded-md border border-success/40 bg-success-container/30 text-on-success-container px-3.5 py-2.5 font-body text-body-sm flex items-start gap-2">
@@ -1827,13 +1953,16 @@ export const PengaturanPage: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={!clearHasTargetData}
                 onClick={() => {
-                  clearNonMasterData();
+                  clearNonMasterData(clearTargetYear);
                   setPendingClearNonMaster(false);
                 }}
-                className="px-4 py-2 rounded bg-danger text-on-danger hover:opacity-90 font-label text-label-sm"
+                className="px-4 py-2 rounded bg-danger text-on-danger hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed font-label text-label-sm"
               >
-                Ya, Hapus Data Operasional
+                {clearTargetYear === 'ALL'
+                  ? 'Ya, Hapus Semua Data Operasional'
+                  : `Ya, Hapus Data TA ${clearTargetYear}`}
               </button>
             </div>
           </div>

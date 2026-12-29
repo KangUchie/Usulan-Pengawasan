@@ -26,6 +26,7 @@ export const GeneratorDokumenPage: React.FC = () => {
     generateDocument,
     generateAllDocuments,
     downloadDocument,
+    activeUser,
     driveConnected,
     driveLoading,
     uploadGeneratedDocToDrive,
@@ -171,14 +172,16 @@ export const GeneratorDokumenPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveRoute('pengaturan')}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-11 rounded border border-outline bg-surface text-on-surface hover:bg-hover-tint font-label text-label-sm whitespace-nowrap"
-          >
-            <FileText className="w-4 h-4 text-primary" aria-hidden={true} />
-            <span>Atur Template</span>
-          </button>
+          {activeUser.role === 'Admin' && (
+            <button
+              type="button"
+              onClick={() => setActiveRoute('pengaturan')}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 h-11 rounded border border-outline bg-surface text-on-surface hover:bg-hover-tint font-label text-label-sm whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4 text-primary" aria-hidden={true} />
+              <span>Atur Template</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={!activeAssignment || busyIndex === 'all' || activeTemplates.length === 0}

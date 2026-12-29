@@ -35,7 +35,7 @@ export const DocumentTemplatePanel: React.FC = () => {
     showToast,
   } = useApipStore();
 
-  const canManage = activeUser.role === 'Admin' || hasPermission('manage_settings');
+  const canManage = activeUser.role === 'Admin';
   const [editingTpl, setEditingTpl] = useState<DocumentTemplateConfig | null>(null);
   const [formName, setFormName] = useState('');
   const [formShortName, setFormShortName] = useState('');

@@ -6,7 +6,8 @@ import { IRBAN_OPTIONS, IrbanCode } from '../types';
 const PAGE_SIZE = 15;
 
 export const ArsipDigitalPage: React.FC = () => {
-  const { assignments, documents, downloadDocument, setActiveRoute } = useApipStore();
+  const { assignments, documents, downloadDocument, setActiveRoute, canAccessRoute } =
+    useApipStore();
   const [query, setQuery] = useState('');
   const [irbanFilter, setIrbanFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
@@ -111,13 +112,15 @@ export const ArsipDigitalPage: React.FC = () => {
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveRoute('generator')}
-              className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95 whitespace-nowrap"
-            >
-              Ke Generator Dokumen
-            </button>
+            {canAccessRoute('generator') && (
+              <button
+                type="button"
+                onClick={() => setActiveRoute('generator')}
+                className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95 whitespace-nowrap"
+              >
+                Ke Generator Dokumen
+              </button>
+            )}
           </div>
         </div>
 

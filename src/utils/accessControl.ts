@@ -1,0 +1,82 @@
+import { NavRoute, PermissionKey, RolePermissionMap, UserRole } from '../types';
+
+export const ADMIN_ONLY_ROUTES: readonly NavRoute[] = ['master', 'pengaturan'];
+export const ADMIN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
+  'manage_master',
+  'manage_settings',
+];
+
+export const ROUTE_REQUIRED_PERMISSION: Partial<Record<NavRoute, PermissionKey>> = {
+  usulan: 'create_usulan',
+  verifikasi: 'verify_usulan',
+  'persetujuan-irban': 'approve_irban',
+  'persetujuan-inspektur': 'approve_inspektur',
+  'nomor-sp': 'issue_sp',
+  generator: 'generate_docs',
+  monitoring: 'manage_monitoring',
+  arsip: 'generate_docs',
+  master: 'manage_master',
+  pengaturan: 'manage_settings',
+};
+
+export function isAdminOnlyRoute(route: NavRoute): boolean {
+  return ADMIN_ONLY_ROUTES.includes(route);
+}
+
+export function isAdminOnlyPermission(perm: PermissionKey): boolean {
+  return ADMIN_ONLY_PERMISSIONS.includes(perm);
+}
+
+export function sanitizeRolePermissions(map: RolePermissionMap): RolePermissionMap {
+  const roles: UserRole[] = [
+    'Admin',
+    'Inspektur',
+    'Irban',
+    'Pengendali Teknis',
+    'Ketua Tim',
+    'Anggota',
+  ];
+  const next = { ...map };
+  roles.forEach((role) => {
+    const rawList = Array.isArray(next[role]) ? next[role] : [];
+    const deduped = Array.from(new Set(rawList));
+    if (role === 'Admin') {
+      ADMIN_ONLY_PERMISSIONS.forEach((perm) => {
+        if (!deduped.includes(perm)) deduped.push(perm);
+      });
+      next[role] = deduped;
+    } else {
+      next[role] = deduped.filter((perm) => !ADMIN_ONLY_PERMISSIONS.includes(perm));
+    }
+  });
+  return next;
+}
+
+export function checkRouteAccess(
+  route: NavRoute,
+  role: UserRole,
+  permissions: PermissionKey[]
+): boolean {
+  // Halaman Master Data dan Pengaturan mutlak hanya untuk akun Admin
+  if (isAdminOnlyRoute(route)) {
+    return role === 'Admin';
+  }
+  // Halaman ringkasan utama & daftar penugasan dapat dibuka semua role
+  if (route === 'dashboard' || route === 'daftar') {
+    return true;
+  }
+  const required = ROUTE_REQUIRED_PERMISSION[route];
+  if (!required) return true;
+  return permissions.includes(required);
+}
+
+export function checkPermission(
+  perm: PermissionKey,
+  role: UserRole,
+  permissions: PermissionKey[]
+): boolean {
+  if (isAdminOnlyPermission(perm)) {
+    return role === 'Admin';
+  }
+  return permissions.includes(perm);
+}

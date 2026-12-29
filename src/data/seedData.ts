@@ -101,8 +101,6 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionMap = {
     'issue_sp',
     'manage_monitoring',
     'generate_docs',
-    'manage_master',
-    'manage_settings',
     'view_audit_log',
   ],
   Irban: [
@@ -111,7 +109,6 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionMap = {
     'approve_irban',
     'manage_monitoring',
     'generate_docs',
-    'manage_master',
     'view_audit_log',
   ],
   'Pengendali Teknis': [
@@ -120,7 +117,6 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionMap = {
     'issue_sp',
     'manage_monitoring',
     'generate_docs',
-    'manage_master',
     'view_audit_log',
   ],
   'Ketua Tim': ['create_usulan', 'manage_monitoring', 'generate_docs'],

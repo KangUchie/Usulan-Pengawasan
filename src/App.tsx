@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import { CheckCircle2, Info, Lock, X } from 'lucide-react';
 import { ApipProvider, useApipStore } from './store/useApipStore';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -19,7 +19,15 @@ import { LoginLandingPage } from './pages/LoginLandingPage';
 import { AssignmentRecord } from './types';
 
 const WorkspaceShell: React.FC = () => {
-  const { activeRoute, toast, clearToast, isAuthenticated } = useApipStore();
+  const {
+    activeRoute,
+    setActiveRoute,
+    activeUser,
+    canAccessRoute,
+    toast,
+    clearToast,
+    isAuthenticated,
+  } = useApipStore();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [inspected, setInspected] = useState<AssignmentRecord | null>(null);
@@ -60,6 +68,30 @@ const WorkspaceShell: React.FC = () => {
   }
 
   const renderContent = () => {
+    if (!canAccessRoute(activeRoute)) {
+      const isAdminOnly = activeRoute === 'master' || activeRoute === 'pengaturan';
+      return (
+        <section className="max-w-xl mx-auto my-12 bg-surface border border-outline rounded-xl p-8 text-center shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-full bg-danger-container text-on-danger-container mx-auto flex items-center justify-center">
+            <Lock className="w-6 h-6" aria-hidden={true} />
+          </div>
+          <h2 className="font-headline text-headline-md text-on-surface">Akses Dibatasi</h2>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            {isAdminOnly
+              ? 'Halaman Master Data dan Pengaturan hanya dapat diakses oleh akun Admin.'
+              : `Akun Anda (${activeUser.roleLabel}) tidak memiliki izin membuka halaman ini sesuai pengaturan Role & Hak Akses Admin.`}
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveRoute('dashboard')}
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-md bg-primary text-on-primary font-label text-label-sm hover:opacity-95"
+          >
+            Kembali ke Dashboard
+          </button>
+        </section>
+      );
+    }
+
     switch (activeRoute) {
       case 'dashboard':
         return <DashboardPage onInspect={setInspected} />;

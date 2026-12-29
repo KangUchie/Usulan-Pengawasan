@@ -47,6 +47,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, onInspect }) =
   const {
     activeRoute,
     setActiveRoute,
+    canAccessRoute,
     tahunAnggaran,
     setTahunAnggaran,
     settings,
@@ -255,16 +256,18 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, onInspect }) =
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden={true} />
                         Pengingat Batas Waktu SP ({spAlerts.length})
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveRoute('monitoring');
-                          setNotifOpen(false);
-                        }}
-                        className="font-label text-[11px] text-primary hover:underline"
-                      >
-                        Monitoring
-                      </button>
+                      {canAccessRoute('monitoring') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveRoute('monitoring');
+                            setNotifOpen(false);
+                          }}
+                          className="font-label text-[11px] text-primary hover:underline"
+                        >
+                          Monitoring
+                        </button>
+                      )}
                     </div>
                     <ul className="divide-y divide-outline/60">
                       {spAlerts.map(({ assignment, info }) => {
@@ -326,7 +329,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, onInspect }) =
                           type="button"
                           onClick={() => {
                             markNotificationRead(n.id);
-                            setActiveRoute(n.route);
+                            setActiveRoute(canAccessRoute(n.route) ? n.route : 'dashboard');
                             setNotifOpen(false);
                           }}
                           className={`w-full text-left px-4 py-3 hover:bg-hover-tint transition-colors ${

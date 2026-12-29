@@ -65,6 +65,12 @@ import {
   syncUserProfilesFromPegawai,
 } from '../utils/userProfilesSync';
 import {
+  checkPermission,
+  checkRouteAccess,
+  isAdminOnlyRoute,
+  sanitizeRolePermissions,
+} from '../utils/accessControl';
+import {
   clearDriveTokenOnly,
   getAccessToken,
   googleSignIn,
@@ -272,7 +278,7 @@ function normalizeRolePermissions(raw?: Partial<RolePermissionMap>): RolePermiss
   if (!result.Admin.includes('manage_settings')) {
     result.Admin = [...result.Admin, 'manage_settings'];
   }
-  return result;
+  return sanitizeRolePermissions(result);
 }
 
 interface PersistedState {
@@ -422,6 +428,7 @@ interface ApipContextValue {
   ) => void;
   resetDocTemplates: () => void;
   hasPermission: (perm: PermissionKey) => boolean;
+  canAccessRoute: (route: NavRoute) => boolean;
   isAuthenticated: boolean;
   loginAsUser: (userId: string) => void;
   logoutToLanding: () => void;
@@ -431,8 +438,9 @@ interface ApipContextValue {
   addUserProfile: (profile: Omit<UserProfile, 'id' | 'initials' | 'roleLabel' | 'avatarColor'>) => void;
   updateUserProfile: (
     id: string,
-    partial: Partial<Pick<UserProfile, 'name' | 'nip' | 'role' | 'irban'>>
+    partial: Partial<Pick<UserProfile, 'name' | 'nip' | 'role' | 'irban' | 'password'>>
   ) => void;
+  resetUserPassword: (id: string) => void;
   deleteUserProfile: (id: string) => void;
   syncUsersWithPegawai: () => { added: number; updated: number; removed: number };
   addAuditLog: (entry: {
@@ -526,7 +534,7 @@ interface ApipContextValue {
   syncPangkatWithPegawai: () => number;
   updateSettings: (partial: Partial<AppSettings>) => void;
   resetAllData: () => void;
-  clearNonMasterData: () => void;
+  clearNonMasterData: (targetYear?: number | 'ALL') => void;
   theme: 'light' | 'dark';
   setTheme: (next: 'light' | 'dark') => void;
   toggleTheme: () => void;
@@ -731,7 +739,7 @@ function loadInitialState(): PersistedState {
 
 export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
-  const [activeRoute, setActiveRoute] = useState<NavRoute>('dashboard');
+  const [activeRoute, setActiveRouteState] = useState<NavRoute>('dashboard');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(null);
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
   const [toast, setToast] = useState<{
@@ -896,10 +904,46 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hasPermission = useCallback(
     (perm: PermissionKey): boolean => {
       const perms = state.rolePermissions[activeUser.role] || [];
-      return perms.includes(perm);
+      return checkPermission(perm, activeUser.role, perms);
     },
     [activeUser.role, state.rolePermissions]
   );
+
+  const canAccessRoute = useCallback(
+    (route: NavRoute): boolean => {
+      const perms = state.rolePermissions[activeUser.role] || [];
+      return checkRouteAccess(route, activeUser.role, perms);
+    },
+    [activeUser.role, state.rolePermissions]
+  );
+
+  const setActiveRoute = useCallback(
+    (route: NavRoute) => {
+      if (!canAccessRoute(route)) {
+        if (isAdminOnlyRoute(route)) {
+          showToast(
+            'Halaman Master Data dan Pengaturan hanya dapat diakses oleh akun Admin.',
+            'danger'
+          );
+        } else {
+          showToast(
+            'Akses menu ini dibatasi sesuai Role & Hak Akses yang diatur Admin.',
+            'danger'
+          );
+        }
+        return;
+      }
+      setActiveRouteState(route);
+    },
+    [canAccessRoute, showToast]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (!canAccessRoute(activeRoute)) {
+      setActiveRouteState('dashboard');
+    }
+  }, [activeRoute, canAccessRoute, isAuthenticated]);
 
   const appendAuditEntry = useCallback(
     (
@@ -980,9 +1024,13 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           target
         ),
       }));
+      const nextPerms = state.rolePermissions[target.role] || [];
+      if (!checkRouteAccess(activeRoute, target.role, nextPerms)) {
+        setActiveRouteState('dashboard');
+      }
       showToast(`Beralih peran aktif ke ${target.name} (${target.roleLabel}).`, 'info');
     },
-    [appendAuditEntry, showToast, state.userProfiles]
+    [activeRoute, appendAuditEntry, showToast, state.rolePermissions, state.userProfiles]
   );
 
   const loginAsUser = useCallback(
@@ -1011,7 +1059,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ),
       }));
       setIsAuthenticated(true);
-      setActiveRoute('dashboard');
+      setActiveRouteState('dashboard');
       showToast(`Selamat datang, ${target.name} (${target.roleLabel}).`, 'success');
     },
     [appendAuditEntry, showToast, state.userProfiles]
@@ -1030,19 +1078,23 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateRolePermissions = useCallback(
     (role: UserRole, permissions: PermissionKey[]) => {
       const clean = Array.from(new Set(permissions));
-      setState((prev) => ({
-        ...prev,
-        rolePermissions: {
+      setState((prev) => {
+        const sanitized = sanitizeRolePermissions({
           ...prev.rolePermissions,
           [role]: clean,
-        },
-        auditLogs: appendAuditEntry(prev, {
-          category: 'Role & Akses',
-          action: 'Memperbarui Hak Akses Role',
-          targetRef: role,
-          detail: `Hak akses role ${role} diperbarui (${clean.length} izin aktif).`,
-        }),
-      }));
+        });
+        const appliedCount = sanitized[role].length;
+        return {
+          ...prev,
+          rolePermissions: sanitized,
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Role & Akses',
+            action: 'Memperbarui Hak Akses Role',
+            targetRef: role,
+            detail: `Hak akses role ${role} diperbarui (${appliedCount} izin aktif).`,
+          }),
+        };
+      });
       showToast(`Hak akses untuk role ${role} berhasil diperbarui.`, 'success');
     },
     [appendAuditEntry, showToast]
@@ -1111,10 +1163,13 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addUserProfile = useCallback(
     (profile: Omit<UserProfile, 'id' | 'initials' | 'roleLabel' | 'avatarColor'>) => {
       const irbanless = profile.role === 'Admin' || profile.role === 'Inspektur';
+      const cleanNip = profile.nip.trim();
+      const rawPwd = profile.password?.trim();
       const newProfile: UserProfile = {
         id: `usr-${Date.now()}`,
         name: profile.name.trim(),
-        nip: profile.nip.trim(),
+        nip: cleanNip,
+        ...(rawPwd && rawPwd !== cleanNip ? { password: rawPwd } : {}),
         role: profile.role,
         irban: irbanless ? undefined : profile.irban,
         initials: makeInitials(profile.name),
@@ -1143,7 +1198,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateUserProfile = useCallback(
     (
       id: string,
-      partial: Partial<Pick<UserProfile, 'name' | 'nip' | 'role' | 'irban'>>
+      partial: Partial<Pick<UserProfile, 'name' | 'nip' | 'role' | 'irban' | 'password'>>
     ) => {
       const targetBefore = state.userProfiles.find((u) => u.id === id);
       if (
@@ -1156,6 +1211,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       setState((prev) => {
+        const passwordChanged = partial.password !== undefined;
         const nextProfiles = prev.userProfiles.map((u) => {
           if (u.id !== id) return u;
           const nextName = partial.name !== undefined ? partial.name.trim() : u.name;
@@ -1167,10 +1223,18 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : partial.irban !== undefined
               ? partial.irban
               : u.irban;
+          const nextPassword =
+            partial.password === undefined
+              ? u.password
+              : (() => {
+                  const trimmed = partial.password.trim();
+                  return trimmed && trimmed !== nextNip ? trimmed : undefined;
+                })();
           return {
             ...u,
             name: nextName,
             nip: nextNip,
+            password: nextPassword,
             role: nextRole,
             irban: nextIrban,
             initials: makeInitials(nextName),
@@ -1184,16 +1248,40 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userProfiles: nextProfiles,
           auditLogs: appendAuditEntry(prev, {
             category: 'Role & Akses',
-            action: 'Mengubah Role Pengguna',
+            action: passwordChanged ? 'Memperbarui Profil & Password' : 'Mengubah Role Pengguna',
             targetRef: target?.name || id,
             detail: target
-              ? `Profil diperbarui menjadi ${target.name} (${target.roleLabel}).`
+              ? `Profil diperbarui menjadi ${target.name} (${target.roleLabel})${
+                  passwordChanged ? ' termasuk pembaruan password.' : '.'
+                }`
               : 'Data pengguna diperbarui.',
             irban: target?.irban,
           }),
         };
       });
       showToast('Data dan role pengguna berhasil diperbarui.', 'success');
+    },
+    [appendAuditEntry, showToast, state.userProfiles]
+  );
+
+  const resetUserPassword = useCallback(
+    (id: string) => {
+      const target = state.userProfiles.find((u) => u.id === id);
+      if (!target) return;
+      setState((prev) => ({
+        ...prev,
+        userProfiles: prev.userProfiles.map((u) =>
+          u.id === id ? { ...u, password: undefined } : u
+        ),
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Role & Akses',
+          action: 'Reset Password ke NIP',
+          targetRef: target.name,
+          detail: `Password akun ${target.name} dikembalikan ke password default (NIP).`,
+          irban: target.irban,
+        }),
+      }));
+      showToast(`Password ${target.name} dikembalikan ke default (NIP).`, 'success');
     },
     [appendAuditEntry, showToast, state.userProfiles]
   );
@@ -2867,48 +2955,115 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     showToast('Data demo dikembalikan ke kondisi awal.', 'info');
   }, [showToast]);
 
-  const clearNonMasterData = useCallback(() => {
-    setState((prev) => {
-      const actor =
-        prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
-        prev.userProfiles[0] ||
-        USER_PROFILES[0];
-      const resetLog: SystemAuditLog = {
-        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: new Date().toISOString(),
-        actorId: actor.id,
-        actorName: actor.name,
-        actorRole: actor.role,
-        actorIrban: actor.irban,
-        category: 'Pengaturan',
-        action: 'Hapus Data Selain Master',
-        detail: `Menghapus ${prev.assignments.length} penugasan, ${prev.documents.length} dokumen hasil, ${prev.notifications.length} notifikasi, dan riwayat log lama. Seluruh data master tetap aman.`,
-      };
-      return {
-        ...prev,
-        assignments: [],
-        documents: [],
-        notifications: [],
-        auditLogs: [resetLog],
-      };
-    });
-    setSelectedAssignmentId(null);
-    setEditingAssignmentId(null);
-    showToast(
-      'Data operasional selain data master berhasil dihapus. Seluruh Data Master tetap tersimpan aman.',
-      'success'
-    );
-  }, [showToast]);
+  const clearNonMasterData = useCallback(
+    (targetYear: number | 'ALL' = 'ALL') => {
+      setState((prev) => {
+        const actor =
+          prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
+          prev.userProfiles[0] ||
+          USER_PROFILES[0];
 
-  const openAssignmentForEdit = useCallback((id: string) => {
-    setEditingAssignmentId(id);
-    setActiveRoute('usulan');
-  }, []);
+        if (targetYear === 'ALL') {
+          const resetLog: SystemAuditLog = {
+            id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorId: actor.id,
+            actorName: actor.name,
+            actorRole: actor.role,
+            actorIrban: actor.irban,
+            category: 'Pengaturan',
+            action: 'Hapus Data Selain Master (Semua Tahun)',
+            detail: `Menghapus ${prev.assignments.length} penugasan, ${prev.documents.length} dokumen hasil, ${prev.notifications.length} notifikasi, dan riwayat log lama. Seluruh data master tetap aman.`,
+          };
+          return {
+            ...prev,
+            assignments: [],
+            documents: [],
+            notifications: [],
+            auditLogs: [resetLog],
+          };
+        }
 
-  const openAssignmentInGenerator = useCallback((id: string) => {
-    setSelectedAssignmentId(id);
-    setActiveRoute('generator');
-  }, []);
+        const removedAssignments = prev.assignments.filter(
+          (a) => a.tahunAnggaran === targetYear
+        );
+        const removedIds = new Set(removedAssignments.map((a) => a.id));
+        const nextAssignments = prev.assignments.filter(
+          (a) => a.tahunAnggaran !== targetYear
+        );
+        const nextDocuments = prev.documents.filter((d) => {
+          if (removedIds.has(d.assignmentId)) return false;
+          if (!prev.assignments.some((a) => a.id === d.assignmentId)) {
+            return !d.folderPath.includes(`/${targetYear}/`);
+          }
+          return true;
+        });
+        const removedDocsCount = prev.documents.length - nextDocuments.length;
+        const nextNotifications = prev.notifications.filter(
+          (n) => !n.assignmentId || !removedIds.has(n.assignmentId)
+        );
+        const removedNotifCount = prev.notifications.length - nextNotifications.length;
+        const resetLog: SystemAuditLog = {
+          id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString(),
+          actorId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          actorIrban: actor.irban,
+          category: 'Pengaturan',
+          action: `Hapus Data Selain Master (TA ${targetYear})`,
+          targetRef: `TA ${targetYear}`,
+          detail: `Menghapus ${removedAssignments.length} penugasan, ${removedDocsCount} dokumen hasil, dan ${removedNotifCount} notifikasi untuk Tahun Anggaran ${targetYear}. Data tahun lain dan seluruh data master tetap aman.`,
+        };
+        return {
+          ...prev,
+          assignments: nextAssignments,
+          documents: nextDocuments,
+          notifications: nextNotifications,
+          auditLogs: [resetLog, ...prev.auditLogs],
+        };
+      });
+      setSelectedAssignmentId(null);
+      setEditingAssignmentId(null);
+      showToast(
+        targetYear === 'ALL'
+          ? 'Seluruh data operasional selain data master berhasil dihapus. Data Master tetap aman.'
+          : `Data operasional Tahun Anggaran ${targetYear} berhasil dihapus. Data tahun lain dan Data Master tetap aman.`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const openAssignmentForEdit = useCallback(
+    (id: string) => {
+      if (!canAccessRoute('usulan')) {
+        showToast(
+          'Akses edit usulan dibatasi sesuai Role & Hak Akses yang diatur Admin.',
+          'danger'
+        );
+        return;
+      }
+      setEditingAssignmentId(id);
+      setActiveRouteState('usulan');
+    },
+    [canAccessRoute, showToast]
+  );
+
+  const openAssignmentInGenerator = useCallback(
+    (id: string) => {
+      if (!canAccessRoute('generator')) {
+        showToast(
+          'Akses Generator Dokumen dibatasi sesuai Role & Hak Akses yang diatur Admin.',
+          'danger'
+        );
+        return;
+      }
+      setSelectedAssignmentId(id);
+      setActiveRouteState('generator');
+    },
+    [canAccessRoute, showToast]
+  );
 
   const handleDriveAuthExpired = useCallback(() => {
     setDriveConnected(false);
@@ -3864,6 +4019,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateDocTemplate,
     resetDocTemplates,
     hasPermission,
+    canAccessRoute,
     isAuthenticated,
     loginAsUser,
     logoutToLanding,
@@ -3872,6 +4028,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetRolePermissions,
     addUserProfile,
     updateUserProfile,
+    resetUserPassword,
     deleteUserProfile,
     syncUsersWithPegawai,
     addAuditLog,

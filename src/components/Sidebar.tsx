@@ -40,8 +40,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
-  const { activeRoute, setActiveRoute, setEditingAssignmentId, assignments, settings } =
-    useApipStore();
+  const {
+    activeRoute,
+    setActiveRoute,
+    setEditingAssignmentId,
+    assignments,
+    settings,
+    canAccessRoute,
+  } = useApipStore();
 
   const verifikasiCount = assignments.filter(
     (a) => a.status === 'Diajukan' || a.status === 'Verifikasi'
@@ -50,7 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const inspekturCount = assignments.filter((a) => a.status === 'Menunggu Persetujuan').length;
   const siapSpCount = assignments.filter((a) => a.status === 'Disetujui').length;
 
-  const navItems: NavItem[] = [
+  const allNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'usulan', label: 'Usulan Penugasan', icon: FilePlus2 },
     { id: 'daftar', label: 'Daftar Penugasan', icon: ClipboardList },
@@ -84,6 +90,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'master', label: 'Master Data', icon: Database },
     { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   ];
+
+  const navItems = allNavItems.filter((item) => canAccessRoute(item.id));
 
   const handleNavigate = (route: NavRoute) => {
     if (route === 'usulan') {

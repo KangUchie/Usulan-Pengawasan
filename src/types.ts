@@ -150,8 +150,8 @@ export const PERMISSION_DEFINITIONS: {
   { key: 'issue_sp', label: 'Terbitkan Nomor SP', group: 'Persetujuan' },
   { key: 'manage_monitoring', label: 'Update Progres Monitoring', group: 'Dokumen & Monitoring' },
   { key: 'generate_docs', label: 'Generate & Unduh Dokumen', group: 'Dokumen & Monitoring' },
-  { key: 'manage_master', label: 'Kelola Master Data', group: 'Administrasi' },
-  { key: 'manage_settings', label: 'Kelola Pengaturan & Role', group: 'Administrasi' },
+  { key: 'manage_master', label: 'Kelola Master Data (Khusus Admin)', group: 'Administrasi' },
+  { key: 'manage_settings', label: 'Kelola Pengaturan & Role (Khusus Admin)', group: 'Administrasi' },
   { key: 'view_audit_log', label: 'Lihat & Ekspor Audit Log', group: 'Administrasi' },
 ];
 
@@ -203,6 +203,7 @@ export interface UserProfile {
   role: UserRole;
   roleLabel: string;
   nip: string;
+  password?: string;
   irban?: IrbanCode;
   avatarColor: string;
 }

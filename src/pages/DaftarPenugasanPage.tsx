@@ -29,6 +29,7 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
     masterJenisPengawasan,
     masterPenanggungJawab,
     setActiveRoute,
+    canAccessRoute,
     setEditingAssignmentId,
     openAssignmentForEdit,
     openAssignmentInGenerator,
@@ -238,17 +239,19 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
                 <span>Reset Filter</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setEditingAssignmentId(null);
-                setActiveRoute('usulan');
-              }}
-              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:opacity-95 transition-opacity shadow-sm shrink-0 whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" aria-hidden={true} />
-              <span className="font-label text-label-lg">Buat Usulan Baru</span>
-            </button>
+            {canAccessRoute('usulan') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAssignmentId(null);
+                  setActiveRoute('usulan');
+                }}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:opacity-95 transition-opacity shadow-sm shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" aria-hidden={true} />
+                <span className="font-label text-label-lg">Buat Usulan Baru</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -510,18 +513,19 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
                             <Eye className="w-4 h-4" aria-hidden={true} />
                           </button>
 
-                          {(row.status === 'Verifikasi' || row.status === 'Diajukan') && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveRoute('verifikasi')}
-                              aria-label={`Verifikasi ${row.nomorRegister}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-accent-purple hover:bg-accent-purple-container"
-                            >
-                              <FileCheck2 className="w-4 h-4" aria-hidden={true} />
-                            </button>
-                          )}
+                          {(row.status === 'Verifikasi' || row.status === 'Diajukan') &&
+                            canAccessRoute('verifikasi') && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveRoute('verifikasi')}
+                                aria-label={`Verifikasi ${row.nomorRegister}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-accent-purple hover:bg-accent-purple-container"
+                              >
+                                <FileCheck2 className="w-4 h-4" aria-hidden={true} />
+                              </button>
+                            )}
 
-                          {row.status === 'Diterbitkan' && (
+                          {row.status === 'Diterbitkan' && canAccessRoute('generator') && (
                             <button
                               type="button"
                               onClick={() => openAssignmentInGenerator(row.id)}
@@ -532,18 +536,19 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
                             </button>
                           )}
 
-                          {(row.status === 'Draft' || row.status === 'Dikembalikan') && (
-                            <button
-                              type="button"
-                              onClick={() => openAssignmentForEdit(row.id)}
-                              aria-label={`Edit ${row.nomorRegister}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-primary hover:bg-primary-container"
-                            >
-                              <Pencil className="w-4 h-4" aria-hidden={true} />
-                            </button>
-                          )}
+                          {(row.status === 'Draft' || row.status === 'Dikembalikan') &&
+                            canAccessRoute('usulan') && (
+                              <button
+                                type="button"
+                                onClick={() => openAssignmentForEdit(row.id)}
+                                aria-label={`Edit ${row.nomorRegister}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-primary hover:bg-primary-container"
+                              >
+                                <Pencil className="w-4 h-4" aria-hidden={true} />
+                              </button>
+                            )}
 
-                          {row.status === 'Draft' && (
+                          {row.status === 'Draft' && canAccessRoute('usulan') && (
                             <button
                               type="button"
                               onClick={() => deleteDraft(row.id)}

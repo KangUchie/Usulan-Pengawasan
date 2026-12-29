@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  Eye,
+  EyeOff,
+  KeyRound,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -25,7 +28,9 @@ import {
 } from '../../types';
 import {
   findPegawaiForUser,
+  getEffectivePassword,
   inferRoleFromJabatan,
+  isUsingDefaultPassword,
 } from '../../utils/userProfilesSync';
 
 export const RoleAccessPanel: React.FC = () => {
@@ -40,13 +45,14 @@ export const RoleAccessPanel: React.FC = () => {
     resetRolePermissions,
     addUserProfile,
     updateUserProfile,
+    resetUserPassword,
     deleteUserProfile,
     syncUsersWithPegawai,
     setActiveRoute,
   } = useApipStore();
 
   const isAdmin = activeUser.role === 'Admin';
-  const canManage = isAdmin || hasPermission('manage_settings');
+  const canManage = isAdmin;
   const adminAccount = useMemo(
     () => userProfiles.find((u) => u.role === 'Admin'),
     [userProfiles]
@@ -67,7 +73,16 @@ export const RoleAccessPanel: React.FC = () => {
   const [nip, setNip] = useState('');
   const [role, setRole] = useState<UserRole>('Ketua Tim');
   const [irban, setIrban] = useState<IrbanCode>('Irban II');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showModalPassword, setShowModalPassword] = useState(false);
+  const [revealedPasswordIds, setRevealedPasswordIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const toggleRevealPassword = (userId: string) => {
+    setRevealedPasswordIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  };
 
   const userRows = useMemo(() => {
     return userProfiles.map((user) => ({
@@ -144,6 +159,8 @@ export const RoleAccessPanel: React.FC = () => {
     setNip(initialPeg?.nip || '');
     setRole(initialPeg ? inferRoleFromJabatan(initialPeg.jabatan) : 'Ketua Tim');
     setIrban(initialPeg?.irban || 'Irban II');
+    setPasswordInput('');
+    setShowModalPassword(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -156,6 +173,8 @@ export const RoleAccessPanel: React.FC = () => {
     setNip(linked ? linked.nip : u.nip);
     setRole(u.role);
     setIrban(linked ? linked.irban : u.irban || 'Irban II');
+    setPasswordInput(u.password || '');
+    setShowModalPassword(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -180,6 +199,11 @@ export const RoleAccessPanel: React.FC = () => {
       setFormError('NIP pengguna wajib diisi.');
       return;
     }
+    const trimmedPassword = passwordInput.trim();
+    if (trimmedPassword && trimmedPassword.length < 4) {
+      setFormError('Password kustom minimal 4 karakter (atau kosongkan untuk default NIP).');
+      return;
+    }
     const irbanless = role === 'Admin' || role === 'Inspektur';
     if (editingUser) {
       updateUserProfile(editingUser.id, {
@@ -187,6 +211,7 @@ export const RoleAccessPanel: React.FC = () => {
         nip: finalNip,
         role,
         irban: irbanless ? undefined : irban,
+        password: trimmedPassword,
       });
     } else {
       const existingForPegawai = chosenPegawai
@@ -198,6 +223,7 @@ export const RoleAccessPanel: React.FC = () => {
           nip: finalNip,
           role,
           irban: irbanless ? undefined : irban,
+          password: trimmedPassword,
         });
       } else {
         addUserProfile({
@@ -205,6 +231,7 @@ export const RoleAccessPanel: React.FC = () => {
           nip: finalNip,
           role,
           irban: irbanless ? undefined : irban,
+          password: trimmedPassword || undefined,
         });
       }
     }
@@ -213,8 +240,8 @@ export const RoleAccessPanel: React.FC = () => {
 
   const handleTogglePermission = (targetRole: UserRole, perm: PermissionKey) => {
     if (!canManage) return;
-    // Cegah lockout akun Admin dari pengaturan hak akses
-    if (targetRole === 'Admin' && perm === 'manage_settings') return;
+    // Halaman Master Data & Pengaturan mutlak khusus akun Admin
+    if (perm === 'manage_master' || perm === 'manage_settings') return;
     const current = rolePermissions[targetRole] || [];
     const next = current.includes(perm)
       ? current.filter((p) => p !== perm)
@@ -325,8 +352,8 @@ export const RoleAccessPanel: React.FC = () => {
               )}
             </div>
             <p className="font-body text-body-sm text-on-surface-variant">
-              Centang izin fitur yang diperbolehkan untuk setiap peran. Admin dapat mengedit seluruh
-              matriks hak akses (kecuali izin Kelola Pengaturan milik Admin agar tetap aman).
+              Centang izin fitur yang diperbolehkan untuk setiap peran. Izin Master Data dan
+              Pengaturan dikunci khusus untuk akun Admin.
             </p>
           </div>
           <button
@@ -374,9 +401,12 @@ export const RoleAccessPanel: React.FC = () => {
                         {perm.label}
                       </td>
                       {USER_ROLE_OPTIONS.map((meta) => {
-                        const checked = (rolePermissions[meta.role] || []).includes(perm.key);
-                        const locked =
-                          meta.role === 'Admin' && perm.key === 'manage_settings';
+                        const isAdminOnlyPerm =
+                          perm.key === 'manage_master' || perm.key === 'manage_settings';
+                        const checked = isAdminOnlyPerm
+                          ? meta.role === 'Admin'
+                          : (rolePermissions[meta.role] || []).includes(perm.key);
+                        const locked = isAdminOnlyPerm;
                         return (
                           <td key={meta.role} className="px-3 py-2.5 text-center">
                             <button
@@ -386,7 +416,9 @@ export const RoleAccessPanel: React.FC = () => {
                               aria-label={`${perm.label} untuk ${meta.role}`}
                               title={
                                 locked
-                                  ? 'Izin wajib Admin (dikunci)'
+                                  ? meta.role === 'Admin'
+                                    ? 'Izin wajib khusus Admin (dikunci)'
+                                    : 'Dikhususkan hanya untuk akun Admin'
                                   : canManage
                                   ? `Ubah izin ${perm.label} untuk ${meta.role}`
                                   : 'Hanya Admin yang dapat mengubah'
@@ -511,11 +543,12 @@ export const RoleAccessPanel: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto rounded-md border border-outline">
-          <table className="w-full text-left border-collapse min-w-[860px]">
+          <table className="w-full text-left border-collapse min-w-[1040px]">
             <thead className="bg-navy-header text-on-navy-header">
               <tr>
                 <th className="px-4 py-3 font-label text-label-sm uppercase">Pegawai / Pengguna</th>
                 <th className="px-4 py-3 font-label text-label-sm uppercase">NIP</th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase">Password</th>
                 <th className="px-4 py-3 font-label text-label-sm uppercase">Jabatan</th>
                 <th className="px-4 py-3 font-label text-label-sm uppercase">Role</th>
                 <th className="px-4 py-3 font-label text-label-sm uppercase">Penanggung Jawab</th>
@@ -526,7 +559,7 @@ export const RoleAccessPanel: React.FC = () => {
               {filteredRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-8 text-center font-body text-body-sm text-on-surface-variant"
                   >
                     Tidak ada data pengguna yang cocok dengan filter pencarian.
@@ -537,6 +570,9 @@ export const RoleAccessPanel: React.FC = () => {
                   const meta = USER_ROLE_OPTIONS.find((r) => r.role === u.role);
                   const isSelf = u.id === activeUser.id;
                   const isSoleAdmin = u.role === 'Admin' && adminCount <= 1;
+                  const isDefaultPwd = isUsingDefaultPassword(u);
+                  const isRevealed = revealedPasswordIds.includes(u.id);
+                  const effectivePwd = getEffectivePassword(u);
                   return (
                     <tr key={u.id} className="hover:bg-hover-tint">
                       <td className="px-4 py-3">
@@ -573,6 +609,44 @@ export const RoleAccessPanel: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 font-mono text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">
                         {u.nip}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-mono-sm text-on-surface tabular-nums">
+                            {isRevealed ? effectivePwd : '••••••••'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealPassword(u.id)}
+                            aria-label={
+                              isRevealed
+                                ? `Sembunyikan password ${u.name}`
+                                : `Tampilkan password ${u.name}`
+                            }
+                            title={isRevealed ? 'Sembunyikan password' : 'Tampilkan password'}
+                            className="inline-flex items-center justify-center w-6 h-6 rounded text-on-surface-variant hover:text-on-surface hover:bg-hover-tint"
+                          >
+                            {isRevealed ? (
+                              <EyeOff className="w-3.5 h-3.5" aria-hidden={true} />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" aria-hidden={true} />
+                            )}
+                          </button>
+                          {!isDefaultPwd && canManage && (
+                            <button
+                              type="button"
+                              onClick={() => resetUserPassword(u.id)}
+                              aria-label={`Reset password ${u.name} ke NIP`}
+                              title="Reset password ke default (NIP)"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded text-primary hover:bg-primary-container/40"
+                            >
+                              <RotateCcw className="w-3 h-3" aria-hidden={true} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-body text-on-surface-variant mt-0.5">
+                          {isDefaultPwd ? 'Default NIP' : 'Password kustom'}
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-body text-body-sm text-on-surface">
                         {pegawai ? pegawai.jabatan : 'Administrator Sistem'}
@@ -830,6 +904,52 @@ export const RoleAccessPanel: React.FC = () => {
                   )}
                 </label>
               )}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-on-surface-variant inline-flex items-center gap-1">
+                    <KeyRound className="w-3.5 h-3.5" aria-hidden={true} />
+                    Password Login
+                  </span>
+                  {passwordInput.trim() !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setPasswordInput('')}
+                      className="text-[11px] font-label text-primary hover:underline"
+                    >
+                      Reset ke NIP
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showModalPassword ? 'text' : 'password'}
+                    value={passwordInput}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      setFormError(null);
+                    }}
+                    placeholder={`Default NIP${nip ? ` (${nip})` : ''}`}
+                    className="w-full h-10 pl-3 pr-10 rounded border border-outline bg-surface font-mono text-mono-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowModalPassword((v) => !v)}
+                    aria-label={
+                      showModalPassword ? 'Sembunyikan password' : 'Tampilkan password'
+                    }
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface hover:bg-hover-tint"
+                  >
+                    {showModalPassword ? (
+                      <EyeOff className="w-3.5 h-3.5" aria-hidden={true} />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" aria-hidden={true} />
+                    )}
+                  </button>
+                </div>
+                <span className="font-body text-[11px] text-on-surface-variant">
+                  Kosongkan untuk menggunakan password default (NIP pengguna).
+                </span>
+              </div>
             </div>
 
             <div className="px-5 py-3.5 border-t border-outline bg-background flex items-center justify-end gap-2">

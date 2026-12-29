@@ -69,6 +69,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
     masterPenanggungJawab,
     tahunAnggaran,
     setActiveRoute,
+    canAccessRoute,
     setEditingAssignmentId,
     openAssignmentForEdit,
     openAssignmentInGenerator,
@@ -438,13 +439,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveRoute('monitoring')}
-              className="px-3.5 py-2 rounded bg-surface border border-outline text-on-surface hover:bg-hover-tint font-label text-label-sm whitespace-nowrap"
-            >
-              Pantau di Monitoring
-            </button>
+            {canAccessRoute('monitoring') && (
+              <button
+                type="button"
+                onClick={() => setActiveRoute('monitoring')}
+                className="px-3.5 py-2 rounded bg-surface border border-outline text-on-surface hover:bg-hover-tint font-label text-label-sm whitespace-nowrap"
+              >
+                Pantau di Monitoring
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -501,8 +504,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
 
         <button
           type="button"
-          onClick={() => setActiveRoute('verifikasi')}
-          className="text-left rounded-lg bg-success text-on-success p-5 shadow-sm flex items-center gap-4 hover:opacity-95 transition-opacity"
+          disabled={!canAccessRoute('verifikasi')}
+          onClick={() => canAccessRoute('verifikasi') && setActiveRoute('verifikasi')}
+          className={`text-left rounded-lg bg-success text-on-success p-5 shadow-sm flex items-center gap-4 transition-opacity ${
+            canAccessRoute('verifikasi') ? 'hover:opacity-95 cursor-pointer' : 'cursor-default'
+          }`}
         >
           <div className="w-12 h-12 rounded-full bg-surface text-on-success-container flex items-center justify-center shrink-0">
             <FileSearch className="w-6 h-6" aria-hidden={true} />
@@ -520,8 +526,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
 
         <button
           type="button"
-          onClick={() => setActiveRoute('persetujuan-inspektur')}
-          className="text-left rounded-lg bg-accent-purple text-on-accent-purple p-5 shadow-sm flex items-center gap-4 hover:opacity-95 transition-opacity"
+          disabled={!canAccessRoute('persetujuan-inspektur')}
+          onClick={() =>
+            canAccessRoute('persetujuan-inspektur') && setActiveRoute('persetujuan-inspektur')
+          }
+          className={`text-left rounded-lg bg-accent-purple text-on-accent-purple p-5 shadow-sm flex items-center gap-4 transition-opacity ${
+            canAccessRoute('persetujuan-inspektur')
+              ? 'hover:opacity-95 cursor-pointer'
+              : 'cursor-default'
+          }`}
         >
           <div className="w-12 h-12 rounded-full bg-surface text-accent-purple flex items-center justify-center shrink-0">
             <Stamp className="w-6 h-6" aria-hidden={true} />
@@ -537,8 +550,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
 
         <button
           type="button"
-          onClick={() => setActiveRoute('generator')}
-          className="text-left rounded-lg bg-warning text-on-warning p-5 shadow-sm flex items-center gap-4 hover:opacity-95 transition-opacity"
+          disabled={!canAccessRoute('generator')}
+          onClick={() => canAccessRoute('generator') && setActiveRoute('generator')}
+          className={`text-left rounded-lg bg-warning text-on-warning p-5 shadow-sm flex items-center gap-4 transition-opacity ${
+            canAccessRoute('generator') ? 'hover:opacity-95 cursor-pointer' : 'cursor-default'
+          }`}
         >
           <div className="w-12 h-12 rounded-full bg-surface text-on-warning-container flex items-center justify-center shrink-0">
             <FileSignature className="w-6 h-6" aria-hidden={true} />
@@ -554,8 +570,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
 
         <button
           type="button"
-          onClick={() => setActiveRoute('arsip')}
-          className="text-left rounded-lg bg-accent-cyan text-on-accent-cyan p-5 shadow-sm flex items-center gap-4 hover:opacity-95 transition-opacity"
+          disabled={!canAccessRoute('arsip')}
+          onClick={() => canAccessRoute('arsip') && setActiveRoute('arsip')}
+          className={`text-left rounded-lg bg-accent-cyan text-on-accent-cyan p-5 shadow-sm flex items-center gap-4 transition-opacity ${
+            canAccessRoute('arsip') ? 'hover:opacity-95 cursor-pointer' : 'cursor-default'
+          }`}
         >
           <div className="w-12 h-12 rounded-full bg-surface text-on-accent-cyan-container flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-6 h-6" aria-hidden={true} />
@@ -1068,17 +1087,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                 className="h-10 pl-9 pr-3.5 rounded border border-outline bg-background text-on-surface placeholder:text-on-surface-variant font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none w-64"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingAssignmentId(null);
-                setActiveRoute('usulan');
-              }}
-              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:opacity-95 transition-opacity shadow-sm whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" aria-hidden={true} />
-              <span className="font-label text-label-lg">Buat Usulan Baru</span>
-            </button>
+            {canAccessRoute('usulan') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAssignmentId(null);
+                  setActiveRoute('usulan');
+                }}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:opacity-95 transition-opacity shadow-sm whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" aria-hidden={true} />
+                <span className="font-label text-label-lg">Buat Usulan Baru</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1160,7 +1181,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                         <StatusBadge status={row.status} compact />
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        {row.status === 'Diterbitkan' ? (
+                        {row.status === 'Diterbitkan' && canAccessRoute('generator') ? (
                           <button
                             type="button"
                             onClick={() => openAssignmentInGenerator(row.id)}
@@ -1169,7 +1190,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                           >
                             <FileDown className="w-4 h-4" aria-hidden={true} />
                           </button>
-                        ) : row.status === 'Draft' || row.status === 'Dikembalikan' ? (
+                        ) : (row.status === 'Draft' || row.status === 'Dikembalikan') &&
+                          canAccessRoute('usulan') ? (
                           <button
                             type="button"
                             onClick={() => openAssignmentForEdit(row.id)}

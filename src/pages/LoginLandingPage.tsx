@@ -3,10 +3,14 @@ import {
   ArrowRight,
   Building2,
   Check,
+  Eye,
+  EyeOff,
+  KeyRound,
   Minus,
   Moon,
   Search,
   Sun,
+  X,
 } from 'lucide-react';
 import { useApipStore } from '../store/useApipStore';
 import {
@@ -14,7 +18,11 @@ import {
   UserProfile,
   UserRole,
 } from '../types';
-import { findPegawaiForUser } from '../utils/userProfilesSync';
+import {
+  findPegawaiForUser,
+  normalizeNip,
+  verifyUserPassword,
+} from '../utils/userProfilesSync';
 import sumedangHero from '../assets/images/sumedang_civic_hero_1798547980834.jpg';
 import msrLogo from '../assets/images/msr_logo_clean_1798536070572.jpg';
 
@@ -94,10 +102,24 @@ export const LoginLandingPage: React.FC = () => {
     theme,
     toggleTheme,
     loginAsUser,
+    updateUserProfile,
+    resetUserPassword,
+    showToast,
   } = useApipStore();
 
   const [mode, setMode] = useState<'role' | 'pegawai'>('role');
   const [searchQuery, setSearchQuery] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotAccountId, setForgotAccountId] = useState('');
+  const [forgotNipInput, setForgotNipInput] = useState('');
+  const [forgotMode, setForgotMode] = useState<'default' | 'custom'>('default');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [forgotError, setForgotError] = useState<string | null>(null);
 
   const representativeByRole = useMemo(() => {
     const map = new Map<UserRole, UserProfile>();
@@ -147,7 +169,64 @@ export const LoginLandingPage: React.FC = () => {
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetAccount) return;
+    if (!passwordInput.trim()) {
+      setLoginError('Masukkan password untuk melanjutkan (password default adalah NIP).');
+      return;
+    }
+    if (!verifyUserPassword(targetAccount, passwordInput)) {
+      setLoginError(
+        'Password tidak sesuai. Gunakan password default NIP atau klik "Lupa Password?".'
+      );
+      return;
+    }
+    setLoginError(null);
     loginAsUser(targetAccount.id);
+  };
+
+  const openForgotModal = () => {
+    setForgotAccountId(targetAccount?.id || userProfiles[0]?.id || '');
+    setForgotNipInput('');
+    setForgotMode('default');
+    setForgotNewPassword('');
+    setForgotConfirmPassword('');
+    setForgotError(null);
+    setForgotOpen(true);
+  };
+
+  const handleForgotSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const account = userProfiles.find((u) => u.id === forgotAccountId);
+    if (!account) {
+      setForgotError('Pilih akun pengguna terlebih dahulu.');
+      return;
+    }
+    const enteredNip = normalizeNip(forgotNipInput);
+    const actualNip = normalizeNip(account.nip);
+    if (!enteredNip || enteredNip !== actualNip) {
+      setForgotError('NIP yang Anda masukkan tidak cocok dengan akun yang dipilih.');
+      return;
+    }
+    if (forgotMode === 'default') {
+      resetUserPassword(account.id);
+      setPasswordInput(account.nip.trim());
+      setLoginError(null);
+      setForgotOpen(false);
+      return;
+    }
+    const nextPwd = forgotNewPassword.trim();
+    if (nextPwd.length < 4) {
+      setForgotError('Password baru minimal 4 karakter.');
+      return;
+    }
+    if (nextPwd !== forgotConfirmPassword.trim()) {
+      setForgotError('Konfirmasi password baru tidak sama.');
+      return;
+    }
+    updateUserProfile(account.id, { password: nextPwd });
+    setPasswordInput(nextPwd);
+    setLoginError(null);
+    setForgotOpen(false);
+    showToast(`Password akun ${account.name} berhasil diperbarui. Silakan masuk.`, 'success');
   };
 
   const scrollToSection = (id: string) => {
@@ -285,7 +364,11 @@ export const LoginLandingPage: React.FC = () => {
                         <button
                           key={spec.role}
                           type="button"
-                          onClick={() => setSelectedRole(spec.role)}
+                          onClick={() => {
+                            setSelectedRole(spec.role);
+                            setPasswordInput('');
+                            setLoginError(null);
+                          }}
                           aria-pressed={isSelected}
                           className={`text-left p-3 rounded-md border transition-colors flex flex-col gap-1 min-h-[78px] ${
                             isSelected
@@ -338,7 +421,11 @@ export const LoginLandingPage: React.FC = () => {
                             <button
                               key={user.id}
                               type="button"
-                              onClick={() => setSelectedPegawaiUserId(user.id)}
+                              onClick={() => {
+                                setSelectedPegawaiUserId(user.id);
+                                setPasswordInput('');
+                                setLoginError(null);
+                              }}
                               aria-pressed={isSelected}
                               className={`w-full text-left px-3 py-2.5 rounded-md border transition-colors flex items-center justify-between gap-3 ${
                                 isSelected
@@ -385,6 +472,63 @@ export const LoginLandingPage: React.FC = () => {
                         {PERMISSION_DEFINITIONS.length} izin aktif
                       </span>
                     </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="login-password-input"
+                          className="text-[12px] font-semibold text-on-surface"
+                        >
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          onClick={openForgotModal}
+                          className="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:underline underline-offset-2"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden={true} />
+                          <span>Lupa Password?</span>
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="login-password-input"
+                          type={showPassword ? 'text' : 'password'}
+                          value={passwordInput}
+                          onChange={(e) => {
+                            setPasswordInput(e.target.value);
+                            if (loginError) setLoginError(null);
+                          }}
+                          placeholder="Masukkan password (default: NIP)"
+                          autoComplete="current-password"
+                          className="w-full h-11 pl-3.5 pr-11 rounded-md border border-outline bg-background text-[14px] text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface hover:bg-hover-tint"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" aria-hidden={true} />
+                          ) : (
+                            <Eye className="w-4 h-4" aria-hidden={true} />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+                        <span>Password default adalah NIP pegawai.</span>
+                      </div>
+                      {loginError && (
+                        <div
+                          role="alert"
+                          className="rounded-md border border-danger bg-danger-container/50 text-on-danger-container px-3 py-2 text-[12px]"
+                        >
+                          {loginError}
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       type="submit"
                       className="w-full min-h-[44px] px-5 py-2.5 rounded-md bg-primary text-on-primary text-[14px] font-semibold hover:opacity-95 transition-opacity inline-flex items-center justify-center gap-2 whitespace-nowrap"
@@ -626,6 +770,184 @@ export const LoginLandingPage: React.FC = () => {
           </div>
         </div>
       </footer>
+
+      {/* Modal Lupa Password */}
+      {forgotOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-sidebar/60 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forgot-password-title"
+          onClick={() => setForgotOpen(false)}
+        >
+          <form
+            onSubmit={handleForgotSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface rounded-lg border border-outline shadow-xl w-full max-w-md flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-outline flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-md bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" aria-hidden={true} />
+                </div>
+                <div>
+                  <h3
+                    id="forgot-password-title"
+                    className="font-headline text-[16px] font-bold text-on-surface"
+                  >
+                    Lupa Password
+                  </h3>
+                  <p className="text-[12px] text-on-surface-variant">
+                    Verifikasi NIP untuk reset ke default atau buat password baru.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                aria-label="Tutup dialog lupa password"
+                className="p-1 rounded hover:bg-hover-tint"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 flex flex-col gap-3.5">
+              {forgotError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-danger bg-danger-container/50 text-on-danger-container px-3 py-2 text-[12px]"
+                >
+                  {forgotError}
+                </div>
+              )}
+
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Pilih Akun Pengguna
+                </span>
+                <select
+                  value={forgotAccountId}
+                  onChange={(e) => {
+                    setForgotAccountId(e.target.value);
+                    setForgotError(null);
+                  }}
+                  className="h-10 px-3 rounded border border-outline bg-background text-[13px] text-on-surface"
+                >
+                  {userProfiles.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({getRoleDisplayLabel(u.role)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Verifikasi NIP Terdaftar
+                </span>
+                <input
+                  type="text"
+                  value={forgotNipInput}
+                  onChange={(e) => {
+                    setForgotNipInput(e.target.value);
+                    setForgotError(null);
+                  }}
+                  placeholder="Masukkan NIP lengkap akun tersebut"
+                  className="h-10 px-3 rounded border border-outline bg-background font-mono text-[13px] text-on-surface"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode('default');
+                    setForgotError(null);
+                  }}
+                  className={`px-3 py-2 rounded border text-[12px] font-semibold transition-colors ${
+                    forgotMode === 'default'
+                      ? 'border-primary bg-primary-container/50 text-on-primary-container'
+                      : 'border-outline bg-background text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  Reset ke NIP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode('custom');
+                    setForgotError(null);
+                  }}
+                  className={`px-3 py-2 rounded border text-[12px] font-semibold transition-colors ${
+                    forgotMode === 'custom'
+                      ? 'border-primary bg-primary-container/50 text-on-primary-container'
+                      : 'border-outline bg-background text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  Password Baru
+                </button>
+              </div>
+
+              {forgotMode === 'custom' ? (
+                <div className="flex flex-col gap-2.5">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      Password Baru
+                    </span>
+                    <input
+                      type="password"
+                      value={forgotNewPassword}
+                      onChange={(e) => {
+                        setForgotNewPassword(e.target.value);
+                        setForgotError(null);
+                      }}
+                      placeholder="Minimal 4 karakter"
+                      className="h-10 px-3 rounded border border-outline bg-background text-[13px] text-on-surface"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      Ulangi Password Baru
+                    </span>
+                    <input
+                      type="password"
+                      value={forgotConfirmPassword}
+                      onChange={(e) => {
+                        setForgotConfirmPassword(e.target.value);
+                        setForgotError(null);
+                      }}
+                      placeholder="Ketik ulang password baru"
+                      className="h-10 px-3 rounded border border-outline bg-background text-[13px] text-on-surface"
+                    />
+                  </label>
+                </div>
+              ) : (
+                <p className="rounded-md border border-outline bg-background px-3 py-2 text-[12px] text-on-surface-variant">
+                  Password akun akan dikembalikan ke password default yaitu <strong>NIP</strong>{' '}
+                  terdaftar.
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-outline bg-background flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="px-4 py-2 rounded border border-outline bg-surface font-label text-label-sm hover:bg-hover-tint"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-sm hover:opacity-95"
+              >
+                {forgotMode === 'default' ? 'Reset ke Default (NIP)' : 'Simpan Password Baru'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

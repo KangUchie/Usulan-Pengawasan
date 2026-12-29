@@ -7,6 +7,35 @@ export function normalizeNip(nip?: string): string {
   return nip.trim().toLowerCase().replace(/\s+/g, '');
 }
 
+export function getEffectivePassword(user: Pick<UserProfile, 'nip' | 'password'>): string {
+  const custom = user.password?.trim();
+  if (custom) return custom;
+  return user.nip.trim();
+}
+
+export function isUsingDefaultPassword(user: Pick<UserProfile, 'nip' | 'password'>): boolean {
+  const custom = user.password?.trim();
+  if (!custom) return true;
+  return custom === user.nip.trim();
+}
+
+export function verifyUserPassword(
+  user: Pick<UserProfile, 'nip' | 'password'>,
+  inputPassword: string
+): boolean {
+  const entered = inputPassword.trim();
+  if (!entered) return false;
+  const effective = getEffectivePassword(user);
+  if (entered === effective) return true;
+  // Izinkan pencocokan NIP tanpa spasi jika masih memakai password default
+  if (isUsingDefaultPassword(user)) {
+    const nEntered = normalizeNip(entered);
+    const nNip = normalizeNip(user.nip);
+    return Boolean(nEntered && nNip && nEntered === nNip);
+  }
+  return false;
+}
+
 export function buildRoleLabel(role: UserRole, irban?: IrbanCode): string {
   if (role === 'Admin') return 'Administrator Sistem';
   if (role === 'Inspektur') return 'Inspektur Daerah';
