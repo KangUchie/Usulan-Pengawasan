@@ -56,7 +56,7 @@
         "section": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^(assignments|documents|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$"
+          "pattern": "^(assignments|documents|pkptItems|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$"
         },
         "items": {
           "type": "array"

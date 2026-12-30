@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AssignmentDetailModal } from './components/AssignmentDetailModal';
 import { DashboardPage } from './pages/DashboardPage';
+import { PkptPage } from './pages/PkptPage';
 import { DaftarPenugasanPage } from './pages/DaftarPenugasanPage';
 import { UsulanPenugasanPage } from './pages/UsulanPenugasanPage';
 import { VerifikasiPage } from './pages/VerifikasiPage';
@@ -95,6 +96,8 @@ const WorkspaceShell: React.FC = () => {
     switch (activeRoute) {
       case 'dashboard':
         return <DashboardPage onInspect={setInspected} />;
+      case 'pkpt':
+        return <PkptPage />;
       case 'usulan':
         return <UsulanPenugasanPage />;
       case 'daftar':

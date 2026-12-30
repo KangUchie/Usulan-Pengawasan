@@ -10,7 +10,6 @@ import {
   FileSignature,
   FolderOpen,
   Pencil,
-  Plus,
   Search,
   Stamp,
 } from 'lucide-react';
@@ -20,16 +19,13 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import {
-  BASELINE_COUNTS_TA2026,
-  MONTHLY_TREND_2025,
-  MONTHLY_TREND_2026,
-} from '../data/seedData';
 import { useApipStore } from '../store/useApipStore';
 import {
   AUDITI_CATEGORIES,
@@ -68,9 +64,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
     masterOpd,
     masterPenanggungJawab,
     tahunAnggaran,
+    activeUser,
     setActiveRoute,
     canAccessRoute,
-    setEditingAssignmentId,
     openAssignmentForEdit,
     openAssignmentInGenerator,
   } = useApipStore();
@@ -78,10 +74,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [hoveredBar, setHoveredBar] = useState<string | null>(null);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
-  const [chartScope, setChartScope] = useState<'ALL' | 'YEAR'>('ALL');
   const [irbanChartMode, setIrbanChartMode] = useState<'STACKED' | 'TOTAL'>('STACKED');
+  const [showAllTableRows, setShowAllTableRows] = useState(false);
 
-  const spAlerts = useMemo(() => getSpAlerts(assignments), [assignments]);
+  const isPjScopedUser =
+    activeUser.role !== 'Admin' &&
+    activeUser.role !== 'Inspektur' &&
+    Boolean(activeUser.irban);
+  const [selectedPjFilter, setSelectedPjFilter] = useState<string>('ALL');
+  const effectivePjFilter = isPjScopedUser ? activeUser.irban || 'ALL' : selectedPjFilter;
+
+  const yearAssignments = useMemo(
+    () => assignments.filter((a) => a.tahunAnggaran === tahunAnggaran),
+    [assignments, tahunAnggaran]
+  );
+
+  const spAlerts = useMemo(() => getSpAlerts(yearAssignments), [yearAssignments]);
   const spExpiredCount = useMemo(
     () =>
       spAlerts.filter((item) => item.info.level === 'expired' || item.info.level === 'due-today')
@@ -91,58 +99,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
   const spSoonCount = spAlerts.length - spExpiredCount;
 
   const stats = useMemo(() => {
-    const yearMultiplier = tahunAnggaran === 2026 ? 1 : 0.82;
-    const selesaiLive = assignments.filter((a) => a.status === 'Selesai').length;
-    const diterbitkanLive = assignments.filter((a) => a.status === 'Diterbitkan').length;
-    const verifikasiLive = assignments.filter(
-      (a) => a.status === 'Verifikasi' || a.status === 'Diajukan'
-    ).length;
-    const persetujuanLive = assignments.filter(
-      (a) =>
-        a.status === 'Menunggu Persetujuan' ||
-        a.status === 'Menunggu Persetujuan Irban' ||
-        a.status === 'Disetujui'
-    ).length;
-    const irbanWait = assignments.filter(
-      (a) => a.status === 'Menunggu Persetujuan Irban'
-    ).length;
-    const inspekturWait = assignments.filter((a) => a.status === 'Menunggu Persetujuan').length;
-
-    if (tahunAnggaran === 2026) {
-      const selesai = BASELINE_COUNTS_TA2026.selesai + selesaiLive;
-      const diterbitkan = BASELINE_COUNTS_TA2026.diterbitkan + diterbitkanLive;
-      const verifikasi = BASELINE_COUNTS_TA2026.verifikasi + verifikasiLive;
-      const persetujuan = BASELINE_COUNTS_TA2026.persetujuan + persetujuanLive;
-      const total = BASELINE_COUNTS_TA2026.total + assignments.length;
-      return {
-        total,
-        selesai,
-        diterbitkan,
-        verifikasi,
-        persetujuan,
-        irbanLabel: 5 + irbanWait,
-        inspekturLabel: 2 + inspekturWait,
-      };
-    }
-
-    if (tahunAnggaran === 2025) {
-      const total = Math.round((BASELINE_COUNTS_TA2026.total + assignments.length) * yearMultiplier);
-      const selesai = Math.round(total * 0.72);
-      const diterbitkan = Math.round(total * 0.16);
-      const verifikasi = Math.round(total * 0.07);
-      const persetujuan = Math.max(0, total - selesai - diterbitkan - verifikasi);
-      return {
-        total,
-        selesai,
-        diterbitkan,
-        verifikasi,
-        persetujuan,
-        irbanLabel: 3,
-        inspekturLabel: 2,
-      };
-    }
-
-    const yearAssignments = assignments.filter((a) => a.tahunAnggaran === tahunAnggaran);
     const selesai = yearAssignments.filter((a) => a.status === 'Selesai').length;
     const diterbitkan = yearAssignments.filter((a) => a.status === 'Diterbitkan').length;
     const verifikasi = yearAssignments.filter(
@@ -154,63 +110,78 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         a.status === 'Menunggu Persetujuan Irban' ||
         a.status === 'Disetujui'
     ).length;
+    const draftRevisi = yearAssignments.filter(
+      (a) => a.status === 'Draft' || a.status === 'Dikembalikan'
+    ).length;
     return {
       total: yearAssignments.length,
       selesai,
       diterbitkan,
       verifikasi,
       persetujuan,
+      draftRevisi,
       irbanLabel: yearAssignments.filter((a) => a.status === 'Menunggu Persetujuan Irban').length,
       inspekturLabel: yearAssignments.filter((a) => a.status === 'Menunggu Persetujuan').length,
     };
-  }, [assignments, tahunAnggaran]);
+  }, [yearAssignments]);
 
   const donutData = useMemo(() => {
-    const sum = stats.selesai + stats.diterbitkan + stats.verifikasi + stats.persetujuan || 1;
-    const sPct = (stats.selesai / sum) * 100;
-    const dPct = (stats.diterbitkan / sum) * 100;
-    const vPct = (stats.verifikasi / sum) * 100;
-    const pPct = (stats.persetujuan / sum) * 100;
-    return [
+    const totalCount =
+      stats.selesai + stats.diterbitkan + stats.verifikasi + stats.persetujuan + stats.draftRevisi;
+    const safeDenom = totalCount || 1;
+    const items = [
       {
         label: 'Selesai',
         count: stats.selesai,
-        pct: sPct,
+        pct: totalCount > 0 ? (stats.selesai / safeDenom) * 100 : 0,
         color: '#18A66A',
         dotClass: 'bg-success',
-        offset: 0,
       },
       {
         label: 'Diterbitkan',
         count: stats.diterbitkan,
-        pct: dPct,
+        pct: totalCount > 0 ? (stats.diterbitkan / safeDenom) * 100 : 0,
         color: '#2457D6',
         dotClass: 'bg-primary',
-        offset: -sPct,
       },
       {
         label: 'Verifikasi',
         count: stats.verifikasi,
-        pct: vPct,
+        pct: totalCount > 0 ? (stats.verifikasi / safeDenom) * 100 : 0,
         color: '#7652D6',
         dotClass: 'bg-accent-purple',
-        offset: -(sPct + dPct),
       },
       {
         label: 'Persetujuan',
         count: stats.persetujuan,
-        pct: pPct,
+        pct: totalCount > 0 ? (stats.persetujuan / safeDenom) * 100 : 0,
         color: '#F59E0B',
         dotClass: 'bg-warning',
-        offset: -(sPct + dPct + vPct),
+      },
+      {
+        label: 'Draft / Revisi',
+        count: stats.draftRevisi,
+        pct: totalCount > 0 ? (stats.draftRevisi / safeDenom) * 100 : 0,
+        color: '#64748B',
+        dotClass: 'bg-slate-500',
       },
     ];
+    return items;
   }, [stats]);
 
+  const nonZeroDonutSlices = useMemo(
+    () => donutData.filter((d) => d.count > 0),
+    [donutData]
+  );
+
   const monthlyTrend = useMemo(() => {
-    if (tahunAnggaran === 2026) return MONTHLY_TREND_2026;
-    if (tahunAnggaran === 2025) return MONTHLY_TREND_2025;
     const palette = [
+      { month: 'Jan', m: 1, color: '#2457D6' },
+      { month: 'Feb', m: 2, color: '#18A66A' },
+      { month: 'Mar', m: 3, color: '#7652D6' },
+      { month: 'Apr', m: 4, color: '#F59E0B' },
+      { month: 'Mei', m: 5, color: '#20B8C4' },
+      { month: 'Jun', m: 6, color: '#3978E8' },
       { month: 'Jul', m: 7, color: '#2457D6' },
       { month: 'Agu', m: 8, color: '#18A66A' },
       { month: 'Sep', m: 9, color: '#7652D6' },
@@ -218,7 +189,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
       { month: 'Nov', m: 11, color: '#20B8C4' },
       { month: 'Des', m: 12, color: '#3978E8' },
     ];
-    const yearAssignments = assignments.filter((a) => a.tahunAnggaran === tahunAnggaran);
     return palette.map((slot) => ({
       month: slot.month,
       color: slot.color,
@@ -228,11 +198,55 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         return monthNum === slot.m;
       }).length,
     }));
-  }, [assignments, tahunAnggaran]);
+  }, [yearAssignments]);
   const maxTrend = Math.max(...monthlyTrend.map((m) => m.count), 1);
 
-  const actionQueue = useMemo(() => {
-    return assignments
+  const pjOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { value: string; label: string; shortLabel: string; pejabat?: string }[] = [];
+    const addUnit = (name?: string, pejabat?: string) => {
+      const clean = (name || '').trim();
+      if (!clean || clean.toLowerCase() === 'inspektur' || seen.has(clean)) return;
+      seen.add(clean);
+      const isSekretariat = clean.toLowerCase() === 'sekretariat';
+      const displayLabel = isSekretariat ? 'Sekretaris (Sekretariat)' : clean;
+      const shortLabel = isSekretariat ? 'Sekretaris' : clean;
+      list.push({ value: clean, label: displayLabel, shortLabel, pejabat });
+    };
+    IRBAN_OPTIONS.forEach((ir) => {
+      const matched = masterPenanggungJawab.find(
+        (pj) => pj.nama.trim().toLowerCase() === ir.toLowerCase()
+      );
+      addUnit(ir, matched?.pejabatNama);
+    });
+    masterPenanggungJawab.forEach((pj) => {
+      if (pj.aktif) addUnit(pj.nama, pj.pejabatNama);
+    });
+    yearAssignments.forEach((a) => addUnit(a.irban));
+    return list;
+  }, [masterPenanggungJawab, yearAssignments]);
+
+  const activePjInfo = useMemo(
+    () =>
+      effectivePjFilter !== 'ALL'
+        ? pjOptions.find((p) => p.value === effectivePjFilter)
+        : undefined,
+    [effectivePjFilter, pjOptions]
+  );
+
+  const actionQueueAll = useMemo(() => {
+    const priorityMap: Record<AssignmentRecord['status'], number> = {
+      Dikembalikan: 1,
+      'Menunggu Persetujuan Irban': 2,
+      'Menunggu Persetujuan': 3,
+      Diajukan: 4,
+      Verifikasi: 5,
+      Disetujui: 6,
+      Draft: 7,
+      Diterbitkan: 8,
+      Selesai: 9,
+    };
+    return yearAssignments
       .filter((a) =>
         [
           'Menunggu Persetujuan',
@@ -243,27 +257,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
           'Disetujui',
         ].includes(a.status)
       )
-      .slice(0, 4);
-  }, [assignments]);
+      .sort((a, b) => (priorityMap[a.status] || 99) - (priorityMap[b.status] || 99));
+  }, [yearAssignments]);
 
-  const yearAssignmentCount = useMemo(
-    () => assignments.filter((a) => a.tahunAnggaran === tahunAnggaran).length,
-    [assignments, tahunAnggaran]
-  );
+  const scopedActionQueue = useMemo(() => {
+    return effectivePjFilter === 'ALL'
+      ? actionQueueAll
+      : actionQueueAll.filter((a) => a.irban === effectivePjFilter);
+  }, [actionQueueAll, effectivePjFilter]);
 
-  const chartAssignments = useMemo(() => {
-    if (chartScope === 'YEAR') {
-      return assignments.filter((a) => a.tahunAnggaran === tahunAnggaran);
-    }
-    return assignments;
-  }, [assignments, chartScope, tahunAnggaran]);
+  const actionQueue = useMemo(() => scopedActionQueue.slice(0, 6), [scopedActionQueue]);
 
   const irbanChartData = useMemo(() => {
     const seen = new Set<string>();
     const unitNames: string[] = [];
     const addUnit = (name?: string) => {
       const clean = (name || '').trim();
-      if (clean && !seen.has(clean)) {
+      if (clean && clean.toLowerCase() !== 'inspektur' && !seen.has(clean)) {
         seen.add(clean);
         unitNames.push(clean);
       }
@@ -272,10 +282,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
     masterPenanggungJawab.forEach((pj) => {
       if (pj.aktif) addUnit(pj.nama);
     });
-    chartAssignments.forEach((a) => addUnit(a.irban));
+    yearAssignments.forEach((a) => addUnit(a.irban));
 
     return unitNames.map((irban) => {
-      const list = chartAssignments.filter((a) => a.irban === irban);
+      const list = yearAssignments.filter((a) => a.irban === irban);
       const selesai = list.filter((a) => a.status === 'Selesai').length;
       const berjalan = list.filter((a) => a.status === 'Diterbitkan').length;
       const proses = list.filter((a) =>
@@ -291,7 +301,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         (a) => a.status === 'Draft' || a.status === 'Dikembalikan'
       ).length;
       return {
-        irban,
+        irban: irban === 'Sekretariat' ? 'Sekretaris' : irban,
+        rawIrban: irban,
         Selesai: selesai,
         Berjalan: berjalan,
         Proses: proses,
@@ -300,7 +311,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         total: list.length,
       };
     });
-  }, [chartAssignments, masterPenanggungJawab]);
+  }, [yearAssignments, masterPenanggungJawab]);
 
   const irbanTotals = useMemo(() => {
     const selesai = irbanChartData.reduce((acc, r) => acc + r.Selesai, 0);
@@ -312,9 +323,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
       berjalan,
       proses,
       draftRevisi,
-      total: chartAssignments.length,
+      total: yearAssignments.length,
     };
-  }, [chartAssignments.length, irbanChartData]);
+  }, [yearAssignments.length, irbanChartData]);
 
   const masterCategoryByName = useMemo(() => {
     const map = new Map<string, AuditiCategory>();
@@ -335,10 +346,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
       assignmentSets.set(cat, new Set<string>());
     });
 
-    chartAssignments.forEach((asg) => {
+    yearAssignments.forEach((asg) => {
       asg.opdTargets.forEach((target) => {
         const key = (target.opdName || '').trim().toLowerCase().replace(/\s+/g, ' ');
-        const matched = masterCategoryByName.get(key) || inferCategoryFromName(target.opdName || '');
+        const matched =
+          target.kategoriEntitas ||
+          masterCategoryByName.get(key) ||
+          inferCategoryFromName(target.opdName || '');
         const category: AuditiCategory = AUDITI_CATEGORIES.includes(matched) ? matched : 'OPD';
         counts.set(category, (counts.get(category) || 0) + 1);
         assignmentSets.get(category)?.add(asg.id);
@@ -351,16 +365,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
       jumlahPenugasan: assignmentSets.get(kategori)?.size || 0,
       color: OBJECT_CATEGORY_COLORS[kategori],
     }));
-  }, [chartAssignments, masterCategoryByName]);
+  }, [yearAssignments, masterCategoryByName]);
 
   const totalObjekCounted = useMemo(
     () => objectCategoryChartData.reduce((acc, item) => acc + item.jumlahObjek, 0),
     [objectCategoryChartData]
   );
 
-  const filteredTableRows = useMemo(() => {
+  const matchedTableRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = assignments.filter((a) => {
+    return yearAssignments.filter((a) => {
       if (!q) return true;
       const opds = a.opdTargets.map((o) => o.opdName).join(' ');
       const ketua = a.team.find((m) => m.role.includes('Ketua'))?.name || '';
@@ -368,8 +382,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         .toLowerCase()
         .includes(q);
     });
-    return list.slice(0, 8);
-  }, [assignments, searchQuery]);
+  }, [yearAssignments, searchQuery]);
+
+  const filteredTableRows = useMemo(
+    () => (showAllTableRows ? matchedTableRows : matchedTableRows.slice(0, 8)),
+    [matchedTableRows, showAllTableRows]
+  );
 
   const getQueueShortLabel = (status: AssignmentRecord['status']) => {
     if (status === 'Menunggu Persetujuan' || status === 'Menunggu Persetujuan Irban') {
@@ -388,11 +406,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
   };
 
   const getQueueSubtitle = (a: AssignmentRecord) => {
-    if (a.status === 'Menunggu Persetujuan') return `${a.nomorRegister} • Menunggu Inspektur`;
-    if (a.status === 'Menunggu Persetujuan Irban') return `${a.nomorRegister} • Menunggu Irban`;
-    if (a.status === 'Verifikasi' || a.status === 'Diajukan') return `${a.nomorRegister} • Operator`;
-    if (a.status === 'Dikembalikan') return `${a.nomorRegister} • Perlu Perbaikan Tim`;
-    return `${a.nomorRegister} • Siap Terbit Nomor SP`;
+    const pjText = a.irban === 'Sekretariat' ? 'Sekretariat (Sekretaris)' : a.irban;
+    if (a.status === 'Menunggu Persetujuan') return `${a.nomorRegister} • ${pjText} • Menunggu Inspektur`;
+    if (a.status === 'Menunggu Persetujuan Irban') return `${a.nomorRegister} • ${pjText} • Menunggu Irban`;
+    if (a.status === 'Verifikasi' || a.status === 'Diajukan') return `${a.nomorRegister} • ${pjText} • Verifikasi`;
+    if (a.status === 'Dikembalikan') return `${a.nomorRegister} • ${pjText} • Perlu Revisi`;
+    return `${a.nomorRegister} • ${pjText} • Siap Terbit SP`;
   };
 
   return (
@@ -493,11 +512,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
             <div className="font-label text-label-sm uppercase opacity-90">Total Penugasan</div>
             <div className="font-display text-display-lg tabular-nums">{stats.total}</div>
             <div className="font-body text-body-sm opacity-90 tabular-nums">
-              {tahunAnggaran === 2026
-                ? '+12,4% vs TW lalu'
-                : tahunAnggaran === 2025
-                ? 'Realisasi TA 2025'
-                : `Data aktual TA ${tahunAnggaran}`}
+              Tahun Anggaran {tahunAnggaran}
             </div>
           </div>
         </button>
@@ -563,7 +578,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
             <div className="font-label text-label-sm uppercase">Penugasan Diterbitkan</div>
             <div className="font-display text-display-lg tabular-nums">{stats.diterbitkan}</div>
             <div className="font-body text-body-sm tabular-nums">
-              {tahunAnggaran === 2026 ? '+8 SP bulan ini' : `${stats.diterbitkan} SP aktif`}
+              {stats.diterbitkan} SP aktif TA {tahunAnggaran}
             </div>
           </div>
         </button>
@@ -596,75 +611,148 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         aria-label="Visualisasi analitik penugasan"
         className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch"
       >
-        {/* Area 1: Donut Chart Komposisi Status */}
-        <article className="lg:col-span-4 bg-surface text-on-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col justify-between">
-          <header className="mb-gutter-md flex items-center justify-between">
-            <h2 className="font-headline text-headline-md text-on-surface">KOMPOSISI STATUS</h2>
-            <span className="font-label text-label-sm text-on-surface-variant tabular-nums">
+        {/* Area 1: Pie Chart Komposisi Status (Recharts) */}
+        <article className="lg:col-span-4 bg-surface text-on-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col justify-between gap-3">
+          <header className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-headline text-headline-md text-on-surface">KOMPOSISI STATUS</h2>
+              <p className="font-body text-[12px] text-on-surface-variant tabular-nums">
+                {stats.total} Penugasan • TA {tahunAnggaran}
+              </p>
+            </div>
+            <span className="font-label text-label-sm text-primary tabular-nums whitespace-nowrap">
               TA {tahunAnggaran}
             </span>
           </header>
 
-          <div className="flex flex-col sm:flex-row items-center gap-gutter-lg my-auto">
-            <div className="relative w-44 h-44 shrink-0">
-              <svg
-                viewBox="0 0 42 42"
-                className="w-full h-full -rotate-90"
-                role="img"
-                aria-label="Grafik donat komposisi status penugasan"
-              >
-                <circle
-                  cx="21"
-                  cy="21"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="var(--color-outline)"
-                  strokeWidth="5.5"
-                />
-                {donutData.map((seg) => (
-                  <circle
-                    key={seg.label}
-                    cx="21"
-                    cy="21"
-                    r="15.915"
-                    fill="transparent"
-                    stroke={seg.color}
-                    strokeWidth={hoveredSegment === seg.label ? '6.6' : '5.5'}
-                    strokeDasharray={`${seg.pct.toFixed(1)} ${(100 - seg.pct).toFixed(1)}`}
-                    strokeDashoffset={seg.offset.toFixed(1)}
-                    className="transition-all duration-150 cursor-pointer"
-                    onMouseEnter={() => setHoveredSegment(seg.label)}
+          <div className="flex flex-col sm:flex-row items-center gap-gutter-md my-auto">
+            <div className="relative w-[184px] h-[184px] shrink-0 flex items-center justify-center">
+              {nonZeroDonutSlices.length === 0 ? (
+                <div className="flex flex-col items-center justify-center">
+                  <PieChart width={184} height={184}>
+                    <Pie
+                      data={[{ label: 'Belum ada data', count: 1 }]}
+                      dataKey="count"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={44}
+                      outerRadius={76}
+                      stroke="none"
+                      fill="var(--color-outline)"
+                      fillOpacity={0.35}
+                      isAnimationActive={false}
+                    />
+                  </PieChart>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                    <span className="font-headline text-headline-lg text-on-surface tabular-nums">
+                      0
+                    </span>
+                    <span className="font-label text-[10px] text-on-surface-variant uppercase">
+                      TA {tahunAnggaran}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <PieChart width={184} height={184}>
+                  <Pie
+                    data={nonZeroDonutSlices}
+                    dataKey="count"
+                    nameKey="label"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={0}
+                    outerRadius={80}
+                    paddingAngle={nonZeroDonutSlices.length > 1 ? 1.5 : 0}
+                    stroke="var(--color-surface)"
+                    strokeWidth={2}
+                    isAnimationActive={false}
+                    labelLine={false}
+                    label={({
+                      cx,
+                      cy,
+                      midAngle,
+                      innerRadius,
+                      outerRadius,
+                      percent,
+                    }: {
+                      cx?: number;
+                      cy?: number;
+                      midAngle?: number;
+                      innerRadius?: number;
+                      outerRadius?: number;
+                      percent?: number;
+                    }) => {
+                      if (!percent || percent < 0.1) return null;
+                      const RADIAN = Math.PI / 180;
+                      const r = (innerRadius || 0) + ((outerRadius || 80) - (innerRadius || 0)) * 0.6;
+                      const x = (cx || 92) + r * Math.cos(-(midAngle || 0) * RADIAN);
+                      const y = (cy || 92) + r * Math.sin(-(midAngle || 0) * RADIAN);
+                      return (
+                        <text
+                          x={x}
+                          y={y}
+                          fill="#FFFFFF"
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={11}
+                          fontWeight={700}
+                        >
+                          {`${Math.round(percent * 100)}%`}
+                        </text>
+                      );
+                    }}
+                    onMouseEnter={(_, idx) =>
+                      setHoveredSegment(nonZeroDonutSlices[idx]?.label || null)
+                    }
                     onMouseLeave={() => setHoveredSegment(null)}
+                  >
+                    {nonZeroDonutSlices.map((seg) => (
+                      <Cell
+                        key={seg.label}
+                        fill={seg.color}
+                        opacity={hoveredSegment && hoveredSegment !== seg.label ? 0.45 : 1}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload || !payload.length) return null;
+                      const seg = payload[0].payload as (typeof donutData)[number];
+                      return (
+                        <div className="rounded-lg border border-outline bg-surface px-2.5 py-1.5 shadow-md text-xs z-20">
+                          <div className="font-label text-on-surface">{seg.label}</div>
+                          <div className="text-on-surface-variant tabular-nums">
+                            <strong className="text-on-surface">{seg.count}</strong> penugasan (
+                            {seg.pct.toFixed(1).replace('.', ',')}%)
+                          </div>
+                        </div>
+                      );
+                    }}
                   />
-                ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                <span className="font-headline text-headline-lg text-on-surface tabular-nums">
-                  {hoveredSegment
-                    ? donutData.find((d) => d.label === hoveredSegment)?.count
-                    : stats.total}
-                </span>
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  {hoveredSegment || 'TOTAL'}
-                </span>
-              </div>
+                </PieChart>
+              )}
             </div>
 
-            <ul className="flex-1 flex flex-col gap-2.5 w-full">
+            <ul className="flex-1 flex flex-col gap-1.5 w-full min-w-0">
               {donutData.map((seg) => (
                 <li
                   key={seg.label}
                   onMouseEnter={() => setHoveredSegment(seg.label)}
                   onMouseLeave={() => setHoveredSegment(null)}
-                  className={`flex items-center justify-between gap-2 px-1.5 py-0.5 rounded transition-colors cursor-default ${
+                  className={`flex items-center justify-between gap-2 px-1.5 py-1 rounded transition-colors cursor-default ${
                     hoveredSegment === seg.label ? 'bg-hover-tint' : ''
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${seg.dotClass}`} />
-                    <span className="font-body text-body-sm text-on-surface">{seg.label}</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                    <span className="font-body text-body-sm text-on-surface truncate">
+                      {seg.label}
+                    </span>
                   </span>
-                  <span className="font-label text-label-lg text-on-surface tabular-nums">
+                  <span className="font-label text-label-sm text-on-surface tabular-nums whitespace-nowrap">
                     {seg.count} ({seg.pct.toFixed(1).replace('.', ',')}%)
                   </span>
                 </li>
@@ -680,14 +768,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
               TREN PENUGASAN BULANAN
             </h2>
             <span className="font-label text-label-sm text-on-surface-variant tabular-nums">
-              Jul–Des {tahunAnggaran}
+              Jan–Des {tahunAnggaran}
             </span>
           </header>
 
           <div>
-            <div className="h-48 flex items-end justify-between gap-3 pt-6 pb-2 border-b border-outline">
+            <div className="h-48 flex items-end justify-between gap-1.5 pt-6 pb-2 border-b border-outline">
               {monthlyTrend.map((item) => {
-                const heightPct = Math.max(16, Math.round((item.count / maxTrend) * 94));
+                const heightPct =
+                  item.count === 0 ? 6 : Math.max(16, Math.round((item.count / maxTrend) * 94));
                 const isHovered = hoveredBar === item.month;
                 return (
                   <div
@@ -697,29 +786,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                     onMouseLeave={() => setHoveredBar(null)}
                   >
                     <span
-                      className={`font-label text-label-sm tabular-nums transition-colors ${
+                      className={`font-label text-[11px] tabular-nums transition-colors ${
                         isHovered ? 'text-primary font-bold' : 'text-on-surface'
                       }`}
                     >
                       {item.count}
                     </span>
                     <div
-                      className="w-full max-w-10 rounded-t-sm transition-all duration-200"
+                      className="w-full max-w-6 rounded-t-sm transition-all duration-200"
                       style={{
                         height: `${heightPct}%`,
-                        backgroundColor: item.color,
-                        opacity: hoveredBar && !isHovered ? 0.55 : 1,
+                        backgroundColor: item.count === 0 ? 'var(--color-outline)' : item.color,
+                        opacity: item.count === 0 ? 0.35 : hoveredBar && !isHovered ? 0.55 : 1,
                       }}
                     />
                   </div>
                 );
               })}
             </div>
-            <div className="flex items-center justify-between gap-3 pt-2">
+            <div className="flex items-center justify-between gap-1.5 pt-2">
               {monthlyTrend.map((item) => (
                 <span
                   key={item.month}
-                  className={`flex-1 text-center font-label text-label-sm ${
+                  className={`flex-1 text-center font-label text-[11px] ${
                     hoveredBar === item.month ? 'text-primary' : 'text-on-surface-variant'
                   }`}
                 >
@@ -730,105 +819,142 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
           </div>
         </article>
 
-        {/* Area 3: Daftar Aktivitas Terbaru / Perlu Tindakan */}
-        <article className="lg:col-span-4 bg-surface text-on-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col justify-between">
-          <header className="mb-gutter-md flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BellRing className="w-5 h-5 text-warning" aria-hidden={true} />
-              <h2 className="font-headline text-headline-md text-on-surface">PERLU TINDAKAN</h2>
+        {/* Area 3: Daftar Aktivitas Terbaru / Perlu Tindakan sesuai Penanggung Jawab (Irban / Sekretaris) */}
+        <article className="lg:col-span-4 bg-surface text-on-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col justify-between gap-3">
+          <header className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-5 h-5 text-warning shrink-0" aria-hidden={true} />
+                <h2 className="font-headline text-headline-md text-on-surface truncate">
+                  PERLU TINDAKAN
+                </h2>
+              </div>
+              <span className="font-label text-label-sm text-primary tabular-nums whitespace-nowrap">
+                {scopedActionQueue.length} Antrean
+              </span>
             </div>
-            <span className="font-label text-label-sm text-primary tabular-nums">
-              {actionQueue.length} Antrean
-            </span>
+
+            <div className="flex flex-col gap-1">
+              {isPjScopedUser ? (
+                <div className="text-[12px] font-body text-on-surface-variant truncate">
+                  Penanggung Jawab:{' '}
+                  <strong className="text-on-surface">
+                    {activePjInfo?.label || activeUser.irban}
+                  </strong>
+                  {activePjInfo?.pejabat ? ` • ${activePjInfo.pejabat}` : ''}
+                </div>
+              ) : (
+                <>
+                  <select
+                    value={selectedPjFilter}
+                    onChange={(e) => setSelectedPjFilter(e.target.value)}
+                    aria-label="Filter Penanggung Jawab Irban atau Sekretaris"
+                    className="w-full h-8 px-2.5 rounded border border-outline bg-background text-on-surface font-body text-[12px] focus:border-primary"
+                  >
+                    <option value="ALL">
+                      Semua PJ — Irban / Sekretaris ({actionQueueAll.length})
+                    </option>
+                    {pjOptions.map((opt) => {
+                      const cnt = actionQueueAll.filter((a) => a.irban === opt.value).length;
+                      return (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} ({cnt})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {activePjInfo?.pejabat && (
+                    <div className="text-[11px] font-body text-on-surface-variant truncate">
+                      Pejabat PJ: <span className="text-on-surface">{activePjInfo.pejabat}</span>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </header>
 
           {actionQueue.length === 0 ? (
-            <div className="py-8 text-center font-body text-body-sm text-on-surface-variant">
-              Seluruh usulan telah ditindaklanjuti.
+            <div className="py-8 text-center font-body text-body-sm text-on-surface-variant my-auto">
+              Tidak ada antrean tindakan
+              {effectivePjFilter !== 'ALL'
+                ? ` untuk ${activePjInfo?.label || effectivePjFilter}`
+                : ''}{' '}
+              pada TA {tahunAnggaran}.
             </div>
           ) : (
-            <ul className="divide-y divide-outline my-auto">
-              {actionQueue.map((item) => {
-                const badge = getQueueShortLabel(item.status);
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => onInspect(item)}
-                      className="w-full py-2.5 px-1 -mx-1 rounded flex items-center justify-between gap-3 text-left hover:bg-hover-tint transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-title text-title-md text-on-surface truncate">
-                          {item.namaPenugasan}
-                        </div>
-                        <div className="font-body text-body-sm text-on-surface-variant truncate tabular-nums">
-                          {getQueueSubtitle(item)}
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap shrink-0 ${badge.cls}`}
+            <div className="flex flex-col gap-2 my-auto">
+              <ul className="divide-y divide-outline">
+                {actionQueue.map((item) => {
+                  const badge = getQueueShortLabel(item.status);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => onInspect(item)}
+                        className="w-full py-2.5 px-1 -mx-1 rounded flex items-center justify-between gap-3 text-left hover:bg-hover-tint transition-colors"
                       >
-                        {badge.label}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                        <div className="min-w-0">
+                          <div className="font-title text-title-md text-on-surface truncate">
+                            {item.namaPenugasan}
+                          </div>
+                          <div className="font-body text-body-sm text-on-surface-variant truncate tabular-nums">
+                            {getQueueSubtitle(item)}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap shrink-0 ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {scopedActionQueue.length > actionQueue.length && (
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('daftar')}
+                  className="text-left font-label text-[11px] text-primary hover:underline pt-1"
+                >
+                  Lihat seluruh {scopedActionQueue.length} antrean di Daftar Penugasan
+                </button>
+              )}
+            </div>
           )}
         </article>
       </section>
 
-      {/* Baris 2B: Grafik Recharts Rekapitulasi per Irban & per Jenis Objek Pengawasan */}
+      {/* Baris 2B: Grafik Recharts Rekapitulasi per Irban / Sekretaris & per Jenis Objek Pengawasan */}
       <section
-        aria-label="Rekapitulasi penugasan per Irban dan objek pengawasan"
+        aria-label="Rekapitulasi penugasan per Penanggung Jawab dan objek pengawasan"
         className="flex flex-col gap-gutter-md"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
-              REKAPITULASI PENUGASAN
+              REKAPITULASI PENUGASAN (TA {tahunAnggaran})
             </h2>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              Distribusi penugasan aktif berdasarkan Penanggung Jawab dan kategori objek pengawasan.
+            <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
+              Distribusi {yearAssignments.length} penugasan Tahun Anggaran {tahunAnggaran} berdasarkan
+              Penanggung Jawab (Irban / Sekretaris) dan kategori objek pengawasan.
             </p>
           </div>
-          <div className="inline-flex items-center rounded-md border border-outline bg-surface p-0.5">
-            <button
-              type="button"
-              onClick={() => setChartScope('ALL')}
-              className={`px-3 py-1.5 rounded font-label text-label-sm transition-colors ${
-                chartScope === 'ALL'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              Semua Tahun ({assignments.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartScope('YEAR')}
-              className={`px-3 py-1.5 rounded font-label text-label-sm transition-colors tabular-nums ${
-                chartScope === 'YEAR'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              TA {tahunAnggaran} ({yearAssignmentCount})
-            </button>
-          </div>
+          <span className="font-label text-label-sm text-primary tabular-nums whitespace-nowrap">
+            TA {tahunAnggaran} Aktif • {yearAssignments.length} Penugasan
+          </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
-          {/* Grafik Recharts: Rekapitulasi Penugasan per Tim Irban */}
+          {/* Grafik Recharts: Rekapitulasi Penugasan per Tim Irban / Sekretaris */}
           <article className="lg:col-span-6 bg-surface text-on-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col gap-3">
             <header className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-headline text-headline-sm text-on-surface">
-                  Rekapitulasi Penugasan per Tim Irban
+                  Rekapitulasi Penugasan per Penanggung Jawab
                 </h3>
-                <p className="font-body text-[12px] text-on-surface-variant">
-                  Rincian jumlah dan status penugasan di setiap tim Irban / Penanggung Jawab
+                <p className="font-body text-[12px] text-on-surface-variant tabular-nums">
+                  Rincian jumlah dan status penugasan TA {tahunAnggaran} per Irban / Sekretaris
                 </p>
               </div>
               <div className="inline-flex items-center rounded border border-outline bg-background p-0.5 shrink-0">
@@ -884,18 +1010,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
               </div>
             </div>
 
-            {chartAssignments.length === 0 ? (
+            {yearAssignments.length === 0 ? (
               <div className="h-[280px] flex flex-col items-center justify-center text-center rounded-md border border-dashed border-outline bg-background px-4">
                 <p className="font-body text-body-sm text-on-surface-variant">
-                  Belum ada data penugasan pada TA {tahunAnggaran}.
+                  Belum ada data penugasan pada Tahun Anggaran {tahunAnggaran}.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setChartScope('ALL')}
-                  className="mt-2 font-label text-label-sm text-primary hover:underline"
-                >
-                  Tampilkan semua tahun
-                </button>
               </div>
             ) : (
               <div className="w-full h-[300px]">
@@ -970,27 +1089,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                 <h3 className="font-headline text-headline-sm text-on-surface">
                   Penugasan per Jenis Objek Pengawasan
                 </h3>
-                <p className="font-body text-[12px] text-on-surface-variant">
-                  Jumlah entitas auditi yang dicakup (Pemda, OPD, BUMD, BLUD, Kelurahan, Desa, BUMDes, KDKMP, dll.)
+                <p className="font-body text-[12px] text-on-surface-variant tabular-nums">
+                  Entitas auditi TA {tahunAnggaran} (Pemda, OPD, BUMD, BLUD, Kelurahan, Desa, BUMDes, KDKMP, dll.)
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded bg-background border border-outline font-label text-[11px] text-on-surface tabular-nums whitespace-nowrap">
-                {totalObjekCounted} objek
+              <span className="font-label text-[11px] text-on-surface-variant tabular-nums whitespace-nowrap">
+                {totalObjekCounted} objek • TA {tahunAnggaran}
               </span>
             </header>
 
             {totalObjekCounted === 0 ? (
               <div className="h-[280px] flex flex-col items-center justify-center text-center rounded-md border border-dashed border-outline bg-background px-4">
                 <p className="font-body text-body-sm text-on-surface-variant">
-                  Belum ada objek pengawasan tercatat pada TA {tahunAnggaran}.
+                  Belum ada objek pengawasan tercatat pada Tahun Anggaran {tahunAnggaran}.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setChartScope('ALL')}
-                  className="mt-2 font-label text-label-sm text-primary hover:underline"
-                >
-                  Tampilkan semua tahun
-                </button>
               </div>
             ) : (
               <div className="w-full h-[340px]">
@@ -1066,10 +1178,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
-              RINGKASAN KINERJA PENUGASAN
+              RINGKASAN KINERJA PENUGASAN (TA {tahunAnggaran})
             </h2>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              Data penugasan terpusat Inspektorat Daerah Kabupaten Sumedang (Single Source of Truth)
+            <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
+              Menampilkan {filteredTableRows.length} dari {matchedTableRows.length} penugasan Tahun
+              Anggaran {tahunAnggaran} Inspektorat Daerah Kabupaten Sumedang
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -1087,6 +1200,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                 className="h-10 pl-9 pr-3.5 rounded border border-outline bg-background text-on-surface placeholder:text-on-surface-variant font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none w-64"
               />
             </div>
+            {matchedTableRows.length > 8 && (
+              <button
+                type="button"
+                onClick={() => setShowAllTableRows((v) => !v)}
+                className="px-3 py-2 rounded border border-outline bg-background text-on-surface hover:bg-hover-tint font-label text-label-sm whitespace-nowrap"
+              >
+                {showAllTableRows ? 'Ringkas (8)' : `Tampilkan Semua (${matchedTableRows.length})`}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1104,7 +1226,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                   OPD
                 </th>
                 <th scope="col" className="px-4 py-3 font-label text-label-sm uppercase">
-                  Irban
+                  Penanggung Jawab
                 </th>
                 <th scope="col" className="px-4 py-3 font-label text-label-sm uppercase">
                   Ketua Tim
@@ -1127,7 +1249,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                     colSpan={8}
                     className="px-4 py-8 text-center font-body text-body-sm text-on-surface-variant"
                   >
-                    Tidak ada penugasan yang sesuai dengan pencarian &ldquo;{searchQuery}&rdquo;.
+                    {searchQuery.trim()
+                      ? `Tidak ada penugasan TA ${tahunAnggaran} yang sesuai dengan pencarian “${searchQuery}”.`
+                      : `Belum ada data penugasan untuk Tahun Anggaran ${tahunAnggaran}.`}
                   </td>
                 </tr>
               ) : (
@@ -1156,7 +1280,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
                         {opdLabel}
                       </td>
                       <td className="px-4 py-3.5 font-body text-body-sm text-on-surface whitespace-nowrap">
-                        {row.irban}
+                        {row.irban === 'Sekretariat' ? 'Sekretaris (Sekretariat)' : row.irban}
                       </td>
                       <td className="px-4 py-3.5 font-body text-body-sm text-on-surface whitespace-nowrap">
                         {ketua}
@@ -1217,9 +1341,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
       </section>
 
       <footer className="text-center py-2 text-on-surface-variant">
-        <p className="font-body text-body-sm">
-          Diperbarui 28 Des 2026 • Sistem Informasi Penugasan APIP • Inspektorat Daerah Kabupaten
-          Sumedang
+        <p className="font-body text-body-sm tabular-nums">
+          Tahun Anggaran Aktif {tahunAnggaran} • Sistem Informasi Penugasan APIP • Inspektorat Daerah
+          Kabupaten Sumedang
         </p>
       </footer>
     </div>

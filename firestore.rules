@@ -35,7 +35,7 @@ service cloud.firestore {
     function isValidSectionId(sectionId) {
       return isValidId(sectionId)
         && sectionId.size() <= 64
-        && sectionId.matches('^(assignments|documents|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$');
+        && sectionId.matches('^(assignments|documents|pkptItems|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$');
     }
 
     function isValidChunkId(chunkId) {

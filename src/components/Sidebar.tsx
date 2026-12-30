@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  BookOpenCheck,
   ClipboardList,
   Database,
   FileCheck2,
@@ -58,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const allNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'pkpt', label: 'Program Kerja (PKPT)', icon: BookOpenCheck },
     { id: 'usulan', label: 'Usulan Penugasan', icon: FilePlus2 },
     { id: 'daftar', label: 'Daftar Penugasan', icon: ClipboardList },
     {

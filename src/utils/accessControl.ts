@@ -61,8 +61,8 @@ export function checkRouteAccess(
   if (isAdminOnlyRoute(route)) {
     return role === 'Admin';
   }
-  // Halaman ringkasan utama & daftar penugasan dapat dibuka semua role
-  if (route === 'dashboard' || route === 'daftar') {
+  // Halaman ringkasan utama, PKPT & daftar penugasan dapat dibuka semua role
+  if (route === 'dashboard' || route === 'pkpt' || route === 'daftar') {
     return true;
   }
   const required = ROUTE_REQUIRED_PERMISSION[route];

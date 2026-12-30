@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Plus,
   Save,
+  Send,
   Trash2,
   UserPlus,
   Users,
@@ -147,6 +148,7 @@ export const UsulanPenugasanPage: React.FC = () => {
     existing?.alatAngkutan || 'Kendaraan Dinas / Roda Empat'
   );
   const [biayaEstimasi, setBiayaEstimasi] = useState<number>(existing?.biayaEstimasi || 7200000);
+  const [submittedInSession, setSubmittedInSession] = useState(false);
 
   const irbanOpdOptions = useMemo(
     () => masterOpd.filter((o) => o.wilayahIrban === irban),
@@ -463,6 +465,10 @@ export const UsulanPenugasanPage: React.FC = () => {
       },
       submitDirectly
     );
+
+    if (submitDirectly) {
+      setSubmittedInSession(true);
+    }
 
     setAlert({
       msg: submitDirectly
@@ -1368,7 +1374,7 @@ export const UsulanPenugasanPage: React.FC = () => {
               </div>
               <div>
                 <div className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Objek Pemeriksaan ({opdTargets.length} OPD)
+                  Objek Pemeriksaan ({opdTargets.length} Entitas)
                 </div>
                 <div className="font-body text-body-md text-on-surface">
                   {opdTargets.map((o) => o.opdName).join(', ')}
@@ -1400,6 +1406,35 @@ export const UsulanPenugasanPage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            <div
+              className={`rounded-md border p-4 flex flex-wrap items-center justify-between gap-3 ${
+                submittedInSession
+                  ? 'border-success/50 bg-success-container/35'
+                  : 'border-primary/30 bg-primary-container/25'
+              }`}
+            >
+              <div className="font-body text-body-sm text-on-surface">
+                {submittedInSession
+                  ? `Usulan penugasan ${nomorRegister} telah diajukan ke Operator Verifikasi.`
+                  : 'Seluruh langkah pengisian telah lengkap. Klik tombol di samping untuk mengirimkan usulan penugasan ke Operator Verifikasi.'}
+              </div>
+              <button
+                type="button"
+                disabled={!canCreateUsulan || duplicateConflicts.length > 0 || submittedInSession}
+                onClick={() => persist(true)}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity shadow-sm shrink-0"
+              >
+                {submittedInSession ? (
+                  <CheckCircle2 className="w-4 h-4" aria-hidden={true} />
+                ) : (
+                  <Send className="w-4 h-4" aria-hidden={true} />
+                )}
+                <span className="font-label text-label-lg">
+                  {submittedInSession ? 'Telah Diajukan' : 'Kirim Usulan ke Verifikasi'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1428,20 +1463,22 @@ export const UsulanPenugasanPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={step === STEPS.length && !canCreateUsulan}
+              disabled={step === STEPS.length}
               onClick={() => {
                 if (step < STEPS.length) {
                   setStep((s) => s + 1);
-                } else {
-                  persist(true);
                 }
               }}
               className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity shadow-sm"
             >
               <span className="font-label text-label-lg">
-                {step === STEPS.length ? 'Ajukan Usulan' : 'Selanjutnya'}
+                {step === STEPS.length ? 'Selesai' : 'Selanjutnya'}
               </span>
-              <ArrowRight className="w-4 h-4" aria-hidden={true} />
+              {step === STEPS.length ? (
+                <CheckCircle2 className="w-4 h-4" aria-hidden={true} />
+              ) : (
+                <ArrowRight className="w-4 h-4" aria-hidden={true} />
+              )}
             </button>
           </div>
         </footer>

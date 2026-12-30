@@ -24,6 +24,7 @@ import {
   MasterPegawai,
   MasterPenanggungJawab,
   NotificationItem,
+  PkptProgram,
   RolePermissionMap,
   SystemAuditLog,
   UserProfile,
@@ -33,6 +34,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 export const LIST_SECTION_IDS = [
   'assignments',
   'documents',
+  'pkptItems',
   'masterPegawai',
   'masterJenisPengawasan',
   'masterPenanggungJawab',
@@ -94,6 +96,7 @@ export interface CloudWorkspaceData {
   assetChunkCounts: Map<string, number>;
   assignments?: AssignmentRecord[];
   documents?: GeneratedDocument[];
+  pkptItems?: PkptProgram[];
   masterOpd?: MasterOpd[];
   masterPegawai?: MasterPegawai[];
   masterJenisPengawasan?: MasterJenisPengawasan[];

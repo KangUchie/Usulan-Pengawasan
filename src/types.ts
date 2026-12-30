@@ -184,6 +184,7 @@ export interface SystemAuditLog {
 
 export type NavRoute =
   | 'dashboard'
+  | 'pkpt'
   | 'usulan'
   | 'daftar'
   | 'verifikasi'
@@ -409,6 +410,26 @@ export interface AppSettings {
   dasarSpList?: DasarSpItem[];
 }
 
+export type PkptStatus = 'DRAFT' | 'DITETAPKAN' | 'BERJALAN' | 'SELESAI';
+
+export interface PkptProgram {
+  id: string;
+  kodeProgram: string;
+  tahun: number;
+  judulProgram: string;
+  namaKegiatan: string;
+  namaSubKegiatan: string;
+  namaAktivitas: string;
+  pelaksanaIrban: string;
+  opdDiawasi: string;
+  paguAnggaran: number;
+  rencanaObjek: number;
+  sptTerbit: number;
+  dasarHukum: string;
+  tujuanStrategis: string;
+  status: PkptStatus;
+}
+
 export interface BackupPayload {
   version: string;
   appName: string;
@@ -416,6 +437,7 @@ export interface BackupPayload {
   data: {
     assignments: AssignmentRecord[];
     documents: GeneratedDocument[];
+    pkptItems?: PkptProgram[];
     masterOpd: MasterOpd[];
     masterPegawai: MasterPegawai[];
     masterJenisPengawasan: MasterJenisPengawasan[];

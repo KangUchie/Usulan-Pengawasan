@@ -11,6 +11,7 @@ import {
   INITIAL_MASTER_PEGAWAI,
   INITIAL_MASTER_PENANGGUNG_JAWAB,
   INITIAL_NOTIFICATIONS,
+  INITIAL_PKPT_PROGRAMS,
   INITIAL_SETTINGS,
   USER_PROFILES,
 } from '../data/seedData';
@@ -33,6 +34,7 @@ import {
   NavRoute,
   NotificationItem,
   PermissionKey,
+  PkptProgram,
   RolePermissionMap,
   SystemAuditCategory,
   SystemAuditLog,
@@ -284,6 +286,7 @@ function normalizeRolePermissions(raw?: Partial<RolePermissionMap>): RolePermiss
 interface PersistedState {
   assignments: AssignmentRecord[];
   documents: GeneratedDocument[];
+  pkptItems: PkptProgram[];
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -452,6 +455,14 @@ interface ApipContextValue {
   }) => void;
   assignments: AssignmentRecord[];
   documents: GeneratedDocument[];
+  pkptItems: PkptProgram[];
+  addPkptItem: (item: Omit<PkptProgram, 'id'>) => void;
+  updatePkptItem: (id: string, item: Omit<PkptProgram, 'id'>) => void;
+  deletePkptItem: (id: string) => void;
+  importPkptItems: (
+    items: Omit<PkptProgram, 'id'>[],
+    mode: 'append' | 'replace'
+  ) => { added: number; updated: number };
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -689,6 +700,10 @@ function loadInitialState(): PersistedState {
         return {
           assignments: parsed.assignments,
           documents: Array.isArray(parsed.documents) ? parsed.documents : INITIAL_DOCUMENTS,
+          pkptItems:
+            Array.isArray(parsed.pkptItems) && parsed.pkptItems.length > 0
+              ? parsed.pkptItems
+              : INITIAL_PKPT_PROGRAMS,
           masterOpd: loadedOpd,
           masterPegawai: loadedPegawai,
           masterJenisPengawasan: Array.isArray(parsed.masterJenisPengawasan)
@@ -720,6 +735,7 @@ function loadInitialState(): PersistedState {
   return {
     assignments: INITIAL_ASSIGNMENTS,
     documents: INITIAL_DOCUMENTS,
+    pkptItems: INITIAL_PKPT_PROGRAMS,
     masterOpd: INITIAL_MASTER_OPD,
     masterPegawai: INITIAL_MASTER_PEGAWAI,
     masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -2786,6 +2802,127 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [appendAuditEntry, showToast]
   );
 
+  const addPkptItem = useCallback(
+    (item: Omit<PkptProgram, 'id'>) => {
+      const created: PkptProgram = {
+        ...item,
+        id: `pkpt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
+      setState((prev) => ({
+        ...prev,
+        pkptItems: [created, ...prev.pkptItems],
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Pengaturan',
+          action: 'Menambah Program PKPT',
+          targetRef: created.kodeProgram,
+          detail: `${created.judulProgram} (${created.pelaksanaIrban}, TA ${created.tahun}).`,
+        }),
+      }));
+      showToast(`Program PKPT ${created.kodeProgram} berhasil ditambahkan.`, 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const updatePkptItem = useCallback(
+    (id: string, item: Omit<PkptProgram, 'id'>) => {
+      setState((prev) => ({
+        ...prev,
+        pkptItems: prev.pkptItems.map((p) => (p.id === id ? { ...item, id } : p)),
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Pengaturan',
+          action: 'Memperbarui Program PKPT',
+          targetRef: item.kodeProgram,
+          detail: `${item.judulProgram} (${item.pelaksanaIrban}, TA ${item.tahun}) — status ${item.status}.`,
+        }),
+      }));
+      showToast(`Program PKPT ${item.kodeProgram} berhasil diperbarui.`, 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const deletePkptItem = useCallback(
+    (id: string) => {
+      let deletedCode = id;
+      setState((prev) => {
+        const target = prev.pkptItems.find((p) => p.id === id);
+        if (target) deletedCode = target.kodeProgram;
+        return {
+          ...prev,
+          pkptItems: prev.pkptItems.filter((p) => p.id !== id),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Pengaturan',
+            action: 'Menghapus Program PKPT',
+            targetRef: deletedCode,
+            detail: target
+              ? `Menghapus program PKPT "${target.judulProgram}" (${target.kodeProgram}).`
+              : 'Menghapus program PKPT.',
+          }),
+        };
+      });
+      showToast(`Program PKPT ${deletedCode} berhasil dihapus.`, 'info');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const importPkptItems = useCallback(
+    (
+      items: Omit<PkptProgram, 'id'>[],
+      mode: 'append' | 'replace'
+    ): { added: number; updated: number } => {
+      let added = 0;
+      let updated = 0;
+      setState((prev) => {
+        if (mode === 'replace') {
+          const nextList: PkptProgram[] = items.map((item, idx) => ({
+            ...item,
+            id: `pkpt-${Date.now()}-${idx}`,
+          }));
+          added = nextList.length;
+          return {
+            ...prev,
+            pkptItems: nextList,
+            auditLogs: appendAuditEntry(prev, {
+              category: 'Pengaturan',
+              action: 'Impor Massal PKPT (Ganti)',
+              detail: `Mengganti daftar PKPT dengan ${nextList.length} program dari file CSV/Excel.`,
+            }),
+          };
+        }
+
+        const nextList = [...prev.pkptItems];
+        items.forEach((item, idx) => {
+          const key = item.kodeProgram.trim().toLowerCase();
+          const existingIdx = nextList.findIndex(
+            (p) => p.kodeProgram.trim().toLowerCase() === key && p.tahun === item.tahun
+          );
+          if (existingIdx >= 0) {
+            nextList[existingIdx] = { ...item, id: nextList[existingIdx].id };
+            updated += 1;
+          } else {
+            nextList.push({
+              ...item,
+              id: `pkpt-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            });
+            added += 1;
+          }
+        });
+
+        return {
+          ...prev,
+          pkptItems: nextList,
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Pengaturan',
+            action: 'Impor Massal PKPT (Gabung)',
+            detail: `Impor PKPT selesai: ${added} ditambahkan, ${updated} diperbarui.`,
+          }),
+        };
+      });
+      showToast(`Impor PKPT berhasil: ${added} baru, ${updated} diperbarui.`, 'success');
+      return { added, updated };
+    },
+    [appendAuditEntry, showToast]
+  );
+
   const buildFullBackupPayload = useCallback((): BackupPayload => {
     return {
       version: '1.1',
@@ -2794,6 +2931,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data: {
         assignments: state.assignments,
         documents: state.documents,
+        pkptItems: state.pkptItems,
         masterOpd: state.masterOpd,
         masterPegawai: state.masterPegawai,
         masterJenisPengawasan: state.masterJenisPengawasan,
@@ -2896,9 +3034,15 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? rawData.tahunAnggaran
           : normalizedSettings.defaultTahunAnggaran;
 
+      const nextPkptItems =
+        Array.isArray(rawData.pkptItems) && rawData.pkptItems.length > 0
+          ? rawData.pkptItems
+          : state.pkptItems;
+
       const restored: PersistedState = {
         assignments: nextAssignments,
         documents: nextDocuments,
+        pkptItems: nextPkptItems,
         masterOpd: nextMasterOpd,
         masterPegawai: nextMasterPegawai,
         masterJenisPengawasan: nextMasterJenis,
@@ -2933,6 +3077,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       state.documents,
       state.masterOpd,
       state.masterPegawai,
+      state.pkptItems,
     ]
   );
 
@@ -2945,6 +3090,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setState({
       assignments: INITIAL_ASSIGNMENTS,
       documents: INITIAL_DOCUMENTS,
+      pkptItems: INITIAL_PKPT_PROGRAMS,
       masterOpd: INITIAL_MASTER_OPD,
       masterPegawai: INITIAL_MASTER_PEGAWAI,
       masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -3444,6 +3590,10 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ? remote.assignments
                 : local.assignments,
             documents: Array.isArray(remote.documents) ? remote.documents : local.documents,
+            pkptItems:
+              Array.isArray(remote.pkptItems) && remote.pkptItems.length > 0
+                ? remote.pkptItems
+                : local.pkptItems,
             masterOpd: nextOpd,
             masterPegawai: nextPegawai,
             masterJenisPengawasan:
@@ -4042,6 +4192,11 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addAuditLog,
     assignments: state.assignments,
     documents: state.documents,
+    pkptItems: state.pkptItems,
+    addPkptItem,
+    updatePkptItem,
+    deletePkptItem,
+    importPkptItems,
     masterOpd: state.masterOpd,
     masterPegawai: state.masterPegawai,
     masterJenisPengawasan: state.masterJenisPengawasan,
