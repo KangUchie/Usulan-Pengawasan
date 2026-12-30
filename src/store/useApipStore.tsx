@@ -12,6 +12,7 @@ import {
   INITIAL_MASTER_PENANGGUNG_JAWAB,
   INITIAL_NOTIFICATIONS,
   INITIAL_PKPT_PROGRAMS,
+  INITIAL_RANWAS_PLANS,
   INITIAL_SETTINGS,
   USER_PROFILES,
 } from '../data/seedData';
@@ -35,6 +36,7 @@ import {
   NotificationItem,
   PermissionKey,
   PkptProgram,
+  RanwasPlan,
   RolePermissionMap,
   SystemAuditCategory,
   SystemAuditLog,
@@ -181,6 +183,18 @@ function normalizeDocTemplates(raw?: Partial<DocumentTemplateConfig>[]): Documen
           : def.headerTitle,
       openingText: typeof found.openingText === 'string' ? found.openingText : def.openingText,
       closingNote: typeof found.closingNote === 'string' ? found.closingNote : def.closingNote,
+      sectionsTemplate: def.sectionsTemplate
+        ? def.sectionsTemplate.map((defSec) => {
+            const match = Array.isArray(found.sectionsTemplate)
+              ? found.sectionsTemplate.find((s) => s && s.key === defSec.key)
+              : undefined;
+            return {
+              key: defSec.key,
+              label: match?.label?.trim() || defSec.label,
+              content: typeof match?.content === 'string' ? match.content : defSec.content,
+            };
+          })
+        : found.sectionsTemplate,
     };
   });
 }
@@ -287,6 +301,7 @@ interface PersistedState {
   assignments: AssignmentRecord[];
   documents: GeneratedDocument[];
   pkptItems: PkptProgram[];
+  ranwasItems: RanwasPlan[];
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -463,6 +478,11 @@ interface ApipContextValue {
     items: Omit<PkptProgram, 'id'>[],
     mode: 'append' | 'replace'
   ) => { added: number; updated: number };
+  ranwasItems: RanwasPlan[];
+  addRanwasItem: (item: Omit<RanwasPlan, 'id'>) => RanwasPlan;
+  updateRanwasItem: (id: string, partial: Partial<Omit<RanwasPlan, 'id'>>) => void;
+  deleteRanwasItem: (id: string) => void;
+  convertRanwasToAssignment: (ranwasId: string, submitDirectly?: boolean) => AssignmentRecord | null;
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -704,6 +724,10 @@ function loadInitialState(): PersistedState {
             Array.isArray(parsed.pkptItems) && parsed.pkptItems.length > 0
               ? parsed.pkptItems
               : INITIAL_PKPT_PROGRAMS,
+          ranwasItems:
+            Array.isArray(parsed.ranwasItems) && parsed.ranwasItems.length > 0
+              ? parsed.ranwasItems
+              : INITIAL_RANWAS_PLANS,
           masterOpd: loadedOpd,
           masterPegawai: loadedPegawai,
           masterJenisPengawasan: Array.isArray(parsed.masterJenisPengawasan)
@@ -736,6 +760,7 @@ function loadInitialState(): PersistedState {
     assignments: INITIAL_ASSIGNMENTS,
     documents: INITIAL_DOCUMENTS,
     pkptItems: INITIAL_PKPT_PROGRAMS,
+    ranwasItems: INITIAL_RANWAS_PLANS,
     masterOpd: INITIAL_MASTER_OPD,
     masterPegawai: INITIAL_MASTER_PEGAWAI,
     masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -1170,7 +1195,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       auditLogs: appendAuditEntry(prev, {
         category: 'Pengaturan',
         action: 'Reset Template Dokumen',
-        detail: 'Seluruh 8 template dokumen dikembalikan ke konfigurasi standar.',
+        detail: `Seluruh ${DOC_TEMPLATES.length} template dokumen dikembalikan ke konfigurasi standar.`,
       }),
     }));
     showToast('Seluruh template dokumen dikembalikan ke default.', 'info');
@@ -2923,6 +2948,267 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [appendAuditEntry, showToast]
   );
 
+  const addRanwasItem = useCallback(
+    (item: Omit<RanwasPlan, 'id'>): RanwasPlan => {
+      const created: RanwasPlan = {
+        ...item,
+        id: `rw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        ranwasItems: [created, ...prev.ranwasItems],
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Usulan',
+          action: 'Registrasi Perencanaan (Ranwas)',
+          targetRef: created.kodeRanwas,
+          detail: `${created.judul} (${created.opdNama} · TA ${created.tahun}).`,
+          irban: created.irban,
+        }),
+      }));
+      showToast(`Rencana Pengawasan ${created.kodeRanwas} berhasil dibuat.`, 'success');
+      return created;
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const updateRanwasItem = useCallback(
+    (id: string, partial: Partial<Omit<RanwasPlan, 'id'>>) => {
+      setState((prev) => {
+        const target = prev.ranwasItems.find((r) => r.id === id);
+        if (!target) return prev;
+        const nextItem: RanwasPlan = {
+          ...target,
+          ...partial,
+          id,
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          ranwasItems: prev.ranwasItems.map((r) => (r.id === id ? nextItem : r)),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Usulan',
+            action: 'Memperbarui Perencanaan (Ranwas)',
+            targetRef: nextItem.kodeRanwas,
+            detail: `${nextItem.judul} — Status ${nextItem.status}.`,
+            irban: nextItem.irban,
+          }),
+        };
+      });
+    },
+    [appendAuditEntry]
+  );
+
+  const deleteRanwasItem = useCallback(
+    (id: string) => {
+      let deletedCode = id;
+      setState((prev) => {
+        const target = prev.ranwasItems.find((r) => r.id === id);
+        if (target) deletedCode = target.kodeRanwas;
+        return {
+          ...prev,
+          ranwasItems: prev.ranwasItems.filter((r) => r.id !== id),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Usulan',
+            action: 'Menghapus Perencanaan (Ranwas)',
+            targetRef: deletedCode,
+            detail: target
+              ? `Menghapus rencana pengawasan "${target.judul}" (${target.kodeRanwas}).`
+              : 'Menghapus rencana pengawasan.',
+            irban: target?.irban,
+          }),
+        };
+      });
+      showToast(`Rencana Pengawasan ${deletedCode} berhasil dihapus.`, 'info');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const convertRanwasToAssignment = useCallback(
+    (ranwasId: string, submitDirectly = true): AssignmentRecord | null => {
+      const plan = state.ranwasItems.find((r) => r.id === ranwasId);
+      if (!plan) return null;
+
+      if (plan.convertedAssignmentId) {
+        const existingAsg = state.assignments.find((a) => a.id === plan.convertedAssignmentId);
+        if (existingAsg) {
+          showToast(
+            `Ranwas ${plan.kodeRanwas} sudah dikonversi ke ${existingAsg.nomorRegister}.`,
+            'info'
+          );
+          return existingAsg;
+        }
+      }
+
+      let maxSeq = 149;
+      state.assignments.forEach((a) => {
+        const m = a.nomorRegister.match(/PA-\d{4}-(\d+)/);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num > maxSeq) maxSeq = num;
+        }
+      });
+      const nomorRegister = `PA-${plan.tahun}-${String(maxSeq + 1).padStart(4, '0')}`;
+
+      const startMs = plan.dpp.periodeMulai ? new Date(plan.dpp.periodeMulai).getTime() : NaN;
+      const endMs = plan.dpp.periodeSelesai ? new Date(plan.dpp.periodeSelesai).getTime() : NaN;
+      const computedDays =
+        Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+          ? Math.max(1, Math.round((endMs - startMs) / (1000 * 60 * 60 * 24)) + 1)
+          : plan.pia.estimasiHari || 5;
+
+      const matchedOpd = state.masterOpd.find(
+        (o) => o.nama.toLowerCase() === plan.opdNama.toLowerCase()
+      );
+      const opdTargets = [
+        {
+          id: `t-rw-${Date.now()}`,
+          kategoriEntitas: plan.kategoriEntitas || matchedOpd?.kategori || 'OPD',
+          opdName: plan.opdNama || plan.dpp.objekPengawasan || 'OPD Terkait',
+          auditiName: plan.pimpinanAuditi || matchedOpd?.pimpinan || '-',
+          tujuanSppd: plan.dpp.lokasi || plan.opdNama || 'Kabupaten Sumedang',
+          alamat: plan.alamatAuditi || matchedOpd?.alamat || 'Kabupaten Sumedang',
+        },
+      ];
+
+      const fallbackTeam = [];
+      if (plan.dpp.susunanTim.length > 0) {
+        fallbackTeam.push(...plan.dpp.susunanTim);
+      } else {
+        const findPeg = (name: string) =>
+          state.masterPegawai.find((p) => p.nama.toLowerCase() === name.toLowerCase());
+        const pj = findPeg(plan.penanggungJawab);
+        const pt = findPeg(plan.pengendaliTeknis);
+        const kt = findPeg(plan.ketuaTim);
+        if (plan.penanggungJawab) {
+          fallbackTeam.push({
+            id: `tm-rw-pj-${Date.now()}`,
+            role: 'Penanggung Jawab (PJ)' as const,
+            name: plan.penanggungJawab,
+            nip: pj?.nip || '-',
+            pangkat: pj?.pangkat || '-',
+            jabatan: pj?.jabatan || 'Inspektur Daerah',
+            days: Math.min(2, computedDays),
+          });
+        }
+        if (plan.pengendaliTeknis) {
+          fallbackTeam.push({
+            id: `tm-rw-pt-${Date.now()}`,
+            role: 'Pengendali Teknis (PT)' as const,
+            name: plan.pengendaliTeknis,
+            nip: pt?.nip || '-',
+            pangkat: pt?.pangkat || '-',
+            jabatan: pt?.jabatan || 'Pengendali Teknis',
+            days: Math.min(5, computedDays),
+          });
+        }
+        if (plan.ketuaTim) {
+          fallbackTeam.push({
+            id: `tm-rw-kt-${Date.now()}`,
+            role: 'Ketua Tim (KT)' as const,
+            name: plan.ketuaTim,
+            nip: kt?.nip || '-',
+            pangkat: kt?.pangkat || '-',
+            jabatan: kt?.jabatan || 'Ketua Tim',
+            days: computedDays,
+          });
+        }
+      }
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const created = createOrUpdateAssignment(
+        {
+          nomorRegister,
+          tahunAnggaran: plan.tahun,
+          jenisPenugasan: plan.jenisPenugasan,
+          irban: plan.irban,
+          namaPenugasan: plan.judul,
+          uraianPenugasan:
+            plan.dpp.tujuanPengawasan ||
+            plan.pia.sasaranStrategis ||
+            `Pelaksanaan pengawasan hasil Ranwas ${plan.kodeRanwas}`,
+          dasarSp:
+            plan.dpp.dasarPenugasan ||
+            `Program Kerja Pengawasan Tahunan (PKPT) Tahun ${plan.tahun}`,
+          opdTargets,
+          modeReviewSheet: 'Satu Halaman per OPD',
+          team: fallbackTeam,
+          tanggalMulai: plan.dpp.periodeMulai || todayIso,
+          tanggalSelesai: plan.dpp.periodeSelesai || todayIso,
+          tanggalPengajuan: todayIso,
+          hariKerja: computedDays,
+          kodeAkunAnggaran: '5.1.02.04.01.0003',
+          alatAngkutan: 'Kendaraan Dinas / Roda Empat',
+          biayaEstimasi: plan.dpp.biayaOperasional || plan.pia.estimasiAnggaran || 0,
+          status: submitDirectly ? 'Diajukan' : 'Draft',
+          pengusulName: activeUser.name,
+          verificationChecklist: {
+            uraianDanDasar: Boolean(plan.dpp.dasarPenugasan),
+            dataOpdDanAuditi: Boolean(plan.opdNama),
+            susunanTimAktif: fallbackTeam.length > 0,
+            jadwalEfektif: Boolean(plan.dpp.periodeMulai && plan.dpp.periodeSelesai),
+          },
+        },
+        submitDirectly
+      );
+
+      const nowIso = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        ranwasItems: prev.ranwasItems.map((r) =>
+          r.id === ranwasId
+            ? {
+                ...r,
+                status: 'TERBIT_SPT',
+                updatedAt: nowIso,
+                convertedAssignmentId: created.id,
+                convertedNomorRegister: created.nomorRegister,
+                reviewNotes: [
+                  ...r.reviewNotes,
+                  {
+                    id: `rev-${Date.now()}`,
+                    timestamp: nowIso,
+                    reviewer: activeUser.name,
+                    role: activeUser.roleLabel,
+                    tahap: 'Konversi SPT',
+                    keputusan: 'Terbitkan SPT',
+                    komentar: `Dikonversi menjadi Usulan Penugasan ${created.nomorRegister} (${submitDirectly ? 'Diajukan' : 'Draft'}).`,
+                  },
+                ],
+                auditTrail: [
+                  ...r.auditTrail,
+                  {
+                    id: `aud-rw-${Date.now()}`,
+                    timestamp: nowIso,
+                    actor: activeUser.name,
+                    role: activeUser.roleLabel,
+                    aksi: 'Konversi ke Usulan / SPT',
+                    detail: `Register Usulan ${created.nomorRegister} dibuat dari ${r.kodeRanwas}.`,
+                  },
+                ],
+              }
+            : r
+        ),
+      }));
+
+      showToast(
+        `${plan.kodeRanwas} berhasil dikonversi menjadi Usulan Penugasan ${created.nomorRegister}.`,
+        'success'
+      );
+      return created;
+    },
+    [
+      activeUser.name,
+      activeUser.roleLabel,
+      createOrUpdateAssignment,
+      showToast,
+      state.assignments,
+      state.masterOpd,
+      state.masterPegawai,
+      state.ranwasItems,
+    ]
+  );
+
   const buildFullBackupPayload = useCallback((): BackupPayload => {
     return {
       version: '1.1',
@@ -2932,6 +3218,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assignments: state.assignments,
         documents: state.documents,
         pkptItems: state.pkptItems,
+        ranwasItems: state.ranwasItems,
         masterOpd: state.masterOpd,
         masterPegawai: state.masterPegawai,
         masterJenisPengawasan: state.masterJenisPengawasan,
@@ -3038,11 +3325,16 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Array.isArray(rawData.pkptItems) && rawData.pkptItems.length > 0
           ? rawData.pkptItems
           : state.pkptItems;
+      const nextRanwasItems =
+        Array.isArray(rawData.ranwasItems) && rawData.ranwasItems.length > 0
+          ? rawData.ranwasItems
+          : state.ranwasItems;
 
       const restored: PersistedState = {
         assignments: nextAssignments,
         documents: nextDocuments,
         pkptItems: nextPkptItems,
+        ranwasItems: nextRanwasItems,
         masterOpd: nextMasterOpd,
         masterPegawai: nextMasterPegawai,
         masterJenisPengawasan: nextMasterJenis,
@@ -3078,6 +3370,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       state.masterOpd,
       state.masterPegawai,
       state.pkptItems,
+      state.ranwasItems,
     ]
   );
 
@@ -3091,6 +3384,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       assignments: INITIAL_ASSIGNMENTS,
       documents: INITIAL_DOCUMENTS,
       pkptItems: INITIAL_PKPT_PROGRAMS,
+      ranwasItems: INITIAL_RANWAS_PLANS,
       masterOpd: INITIAL_MASTER_OPD,
       masterPegawai: INITIAL_MASTER_PEGAWAI,
       masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -3594,6 +3888,10 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
               Array.isArray(remote.pkptItems) && remote.pkptItems.length > 0
                 ? remote.pkptItems
                 : local.pkptItems,
+            ranwasItems:
+              Array.isArray(remote.ranwasItems) && remote.ranwasItems.length > 0
+                ? remote.ranwasItems
+                : local.ranwasItems,
             masterOpd: nextOpd,
             masterPegawai: nextPegawai,
             masterJenisPengawasan:
@@ -4197,6 +4495,11 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updatePkptItem,
     deletePkptItem,
     importPkptItems,
+    ranwasItems: state.ranwasItems,
+    addRanwasItem,
+    updateRanwasItem,
+    deleteRanwasItem,
+    convertRanwasToAssignment,
     masterOpd: state.masterOpd,
     masterPegawai: state.masterPegawai,
     masterJenisPengawasan: state.masterJenisPengawasan,

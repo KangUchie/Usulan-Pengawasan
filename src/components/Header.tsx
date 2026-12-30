@@ -23,6 +23,7 @@ const DISMISSED_SP_ALERTS_KEY = 'apip_dismissed_sp_alerts_v1';
 const ROUTE_META: Record<NavRoute, { breadcrumb: string; title: string }> = {
   dashboard: { breadcrumb: 'Dashboard Utama', title: 'RINGKASAN PENUGASAN APIP' },
   pkpt: { breadcrumb: 'Program Kerja (PKPT)', title: 'PROGRAM KERJA PENGAWASAN TAHUNAN (PKPT)' },
+  ranwas: { breadcrumb: 'Perencanaan (Ranwas)', title: 'PERENCANAAN PENGAWASAN (RANWAS)' },
   usulan: { breadcrumb: 'Usulan Penugasan', title: 'FORMULIR USULAN PENUGASAN' },
   daftar: { breadcrumb: 'Daftar Penugasan', title: 'DAFTAR PENUGASAN APIP' },
   verifikasi: { breadcrumb: 'Verifikasi Administrasi', title: 'VERIFIKASI ADMINISTRASI' },

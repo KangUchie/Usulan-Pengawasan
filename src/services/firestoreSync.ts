@@ -25,6 +25,7 @@ import {
   MasterPenanggungJawab,
   NotificationItem,
   PkptProgram,
+  RanwasPlan,
   RolePermissionMap,
   SystemAuditLog,
   UserProfile,
@@ -35,6 +36,7 @@ export const LIST_SECTION_IDS = [
   'assignments',
   'documents',
   'pkptItems',
+  'ranwasItems',
   'masterPegawai',
   'masterJenisPengawasan',
   'masterPenanggungJawab',
@@ -97,6 +99,7 @@ export interface CloudWorkspaceData {
   assignments?: AssignmentRecord[];
   documents?: GeneratedDocument[];
   pkptItems?: PkptProgram[];
+  ranwasItems?: RanwasPlan[];
   masterOpd?: MasterOpd[];
   masterPegawai?: MasterPegawai[];
   masterJenisPengawasan?: MasterJenisPengawasan[];

@@ -185,6 +185,7 @@ export interface SystemAuditLog {
 export type NavRoute =
   | 'dashboard'
   | 'pkpt'
+  | 'ranwas'
   | 'usulan'
   | 'daftar'
   | 'verifikasi'
@@ -430,6 +431,122 @@ export interface PkptProgram {
   status: PkptStatus;
 }
 
+export type RanwasStatus =
+  | 'DRAFT'
+  | 'PIA_DIAJUKAN'
+  | 'PIA_DISETUJUI'
+  | 'DPP_PKP_DIAJUKAN'
+  | 'REVISI'
+  | 'DISETUJUI'
+  | 'TERBIT_SPT';
+
+export interface RanwasPiaAttachment {
+  id: string;
+  namaFile: string;
+  keterangan: string;
+  ukuran?: string;
+  tanggal: string;
+}
+
+export interface TemplateSectionDraft {
+  key: string;
+  label: string;
+  content: string;
+}
+
+export interface RanwasPiaData {
+  sasaranStrategis: string;
+  profilRisiko: 'Tinggi' | 'Sedang' | 'Rendah';
+  skorRisiko: number;
+  areaFokus: string;
+  ruangLingkup: string;
+  kriteriaEvaluasi: string;
+  metodologi: string;
+  kebutuhanSumberDaya: string;
+  estimasiHari: number;
+  estimasiAnggaran: number;
+  dikecualikan: boolean;
+  alasanPengecualian: string;
+  lampiran: RanwasPiaAttachment[];
+  statusPia: 'Belum Diajukan' | 'Diajukan' | 'Disetujui' | 'Revisi' | 'Dikecualikan';
+  catatanReviuPia?: string;
+  aiDraftSections?: TemplateSectionDraft[];
+}
+
+export interface RanwasDppData {
+  nomorDpp: string;
+  dasarPenugasan: string;
+  tujuanPengawasan: string;
+  objekPengawasan: string;
+  lokasi: string;
+  periodeMulai: string;
+  periodeSelesai: string;
+  susunanTim: TeamMember[];
+  biayaOperasional: number;
+  versiRevisi: number;
+  catatanRevisi: string;
+  aiDraftSections?: TemplateSectionDraft[];
+}
+
+export interface RanwasWorkStep {
+  id: string;
+  urutan: number;
+  tujuanAudit: string;
+  langkahKerja: string;
+  teknikPengujian: string;
+  kriteriaPembanding: string;
+  pelaksana: string;
+  estimasiJam: number;
+  selesai: boolean;
+  referensiKertasKerja?: string;
+}
+
+export interface RanwasReviewNote {
+  id: string;
+  timestamp: string;
+  reviewer: string;
+  role: string;
+  tahap: 'PIA' | 'DPP' | 'PKP' | 'Supervisi' | 'Konversi SPT';
+  keputusan: 'Catatan' | 'Setujui' | 'Revisi' | 'Terbitkan SPT';
+  komentar: string;
+}
+
+export interface RanwasAuditLog {
+  id: string;
+  timestamp: string;
+  actor: string;
+  role: string;
+  aksi: string;
+  detail: string;
+}
+
+export interface RanwasPlan {
+  id: string;
+  kodeRanwas: string;
+  tahun: number;
+  pkptProgramId?: string;
+  pkptKode?: string;
+  judul: string;
+  jenisPenugasan: string;
+  irban: IrbanCode;
+  kategoriEntitas?: AuditiCategory;
+  opdNama: string;
+  pimpinanAuditi: string;
+  alamatAuditi: string;
+  penanggungJawab: string;
+  pengendaliTeknis: string;
+  ketuaTim: string;
+  status: RanwasStatus;
+  updatedAt: string;
+  pia: RanwasPiaData;
+  dpp: RanwasDppData;
+  programKerja: RanwasWorkStep[];
+  reviewNotes: RanwasReviewNote[];
+  auditTrail: RanwasAuditLog[];
+  convertedAssignmentId?: string;
+  convertedNomorRegister?: string;
+}
+
 export interface BackupPayload {
   version: string;
   appName: string;
@@ -438,6 +555,7 @@ export interface BackupPayload {
     assignments: AssignmentRecord[];
     documents: GeneratedDocument[];
     pkptItems?: PkptProgram[];
+    ranwasItems?: RanwasPlan[];
     masterOpd: MasterOpd[];
     masterPegawai: MasterPegawai[];
     masterJenisPengawasan: MasterJenisPengawasan[];
@@ -468,6 +586,7 @@ export interface DocumentTemplateConfig {
   closingNote: string;
   customFileName?: string;
   customFileDataUrl?: string;
+  sectionsTemplate?: TemplateSectionDraft[];
   updatedAt?: string;
 }
 
@@ -593,5 +712,187 @@ export const DOC_TEMPLATES: DocumentTemplateConfig[] = [
       'Dengan ini menyatakan bertanggung jawab penuh secara mutlak atas kebenaran data, pelaksanaan tugas, dan pertanggungjawaban biaya penugasan.',
     closingNote:
       'Apabila di kemudian hari terdapat ketidaksesuaian, penanda tangan bersedia mempertanggungjawabkan sesuai ketentuan perundang-undangan.',
+  },
+  {
+    index: 9,
+    name: 'Dokumen PIA',
+    shortName: 'Dokumen PIA',
+    subtitle: 'Format .docx · Nota Dinas & Laporan Hasil Telaah PIA',
+    templateVersion: 'TPL-PIA-v2.0',
+    group: 'cyan',
+    enabled: true,
+    headerTitle: 'NOTA DINAS PENGEMBANGAN INFORMASI AWAL (PIA)',
+    openingText:
+      'Menindaklanjuti disposisi Inspektur Daerah Kabupaten Sumedang atas Surat Aduan/Permintaan/Rencana Pengawasan, dengan ini kami sampaikan hasil telaah/Pengembangan Informasi Awal (PIA) dengan ikhtisar sebagaimana terlampir.',
+    closingNote:
+      'Demikian Nota Dinas dan Laporan Hasil Telaah Pengembangan Informasi Awal ini disampaikan. Atas perkenan dan arahan Bapak Inspektur Daerah Kabupaten Sumedang, kami mengucapkan terima kasih.',
+    sectionsTemplate: [
+      {
+        key: 'nd_isu',
+        label: '1.a Identifikasi Isu / Permasalahan',
+        content:
+          'Uraikan isu utama, permasalahan, atau latar belakang aduan/permintaan/rencana pengawasan yang perlu diuji secara awal.',
+      },
+      {
+        key: 'nd_dasar',
+        label: '1.b Dasar Aduan / Permintaan',
+        content:
+          'Surat Permintaan/Aduan/PKPT Inspektorat Daerah Kabupaten Sumedang beserta nomor dan tanggal disposisi.',
+      },
+      {
+        key: 'nd_klien',
+        label: '1.d Informasi Klien (Tupoksi, Proses Bisnis, Sastra, Mandat)',
+        content:
+          'Ringkasan tugas pokok dan fungsi klien, proses bisnis terkait, sasaran strategis terdampak, serta ekspektasi/mandat pimpinan dan pemerintah pusat.',
+      },
+      {
+        key: 'nd_risiko',
+        label: '1.e Risiko Klien / Proses Bisnis / Fokus Pengawasan',
+        content:
+          'Identifikasi risiko kunci pada proses bisnis/program/kegiatan yang berpotensi menghambat pencapaian tujuan atau menimbulkan penyimpangan.',
+      },
+      {
+        key: 'nd_hasil_sebelumnya',
+        label: '1.f Hasil Pengawasan Sebelumnya',
+        content:
+          'Ringkasan temuan, rekomendasi, atau status tindak lanjut hasil pengawasan APIP/BPK periode sebelumnya yang relevan.',
+      },
+      {
+        key: 'nd_data_lain',
+        label: '1.g Data & Informasi Lain yang Relevan',
+        content:
+          'Data keuangan, kontrak, laporan kinerja, atau dokumen pendukung lain yang berkaitan dengan objek dan fokus pengawasan.',
+      },
+      {
+        key: 'nd_kriteria_adm',
+        label: '2.a Penilaian Aspek Administratif & Standar',
+        content:
+          'Sumber Permintaan: Ya | Kesesuaian Kebijakan/PKPT: Ya | Pemenuhan Kriteria Standar: Ya | Kriteria Administratif: Ya | Dalam Proses Hukum: Tidak | Audit Investigatif/Tujuan Tertentu: Tidak',
+      },
+      {
+        key: 'nd_kriteria_substantif',
+        label: '2.b Penilaian Aspek Substantif & Kesiapan SDM',
+        content:
+          'Masuk Ruang Lingkup APIP: Ya | Proses Bisnis: Perencanaan, Pelaksanaan & Pertanggungjawaban | Ruang Lingkup: Seluruh tahapan utama | Kesiapan Kompetensi SDM: Ya, tersedia auditor bersertifikat',
+      },
+      {
+        key: 'nd_usulan',
+        label: '3. Usulan Rencana Tindak (Nota Dinas)',
+        content:
+          'Berdasarkan hasil telaah tersebut, pemenuhan informasi awal pengawasan kriteria administratif dan substantif telah terpenuhi sehingga layak diusulkan untuk dilakukan pengawasan sesuai jadwal PKPT.',
+      },
+      {
+        key: 'lht_dasar',
+        label: 'LHT A. Dasar Telaah',
+        content:
+          '1. Peraturan Bupati tentang SOTK Inspektorat Daerah Kabupaten Sumedang.\n2. Keputusan Bupati tentang Kebijakan Pengawasan / PKPT Inspektorat Daerah Kabupaten Sumedang.\n3. Nota Dinas / Disposisi Inspektur Daerah terkait pelaksanaan telaah PIA.',
+      },
+      {
+        key: 'lht_sasaran_ruang_lingkup',
+        label: 'LHT B. Sasaran dan Ruang Lingkup',
+        content:
+          'Sasaran telaah PIA adalah menilai apakah rencana/permintaan kegiatan pengawasan dapat dipenuhi atau tidak dapat dipenuhi berdasarkan informasi klien, isu strategis, mandat pengawasan, dan hasil pengawasan sebelumnya.',
+      },
+      {
+        key: 'lht_fokus_hipotesis',
+        label: 'LHT C.2 Informasi Fokus & Hipotesis Awal',
+        content:
+          'Informasi hasil pengawasan yang diharapkan beserta hipotesis awal permasalahan yang akan diverifikasi pada tahap pelaksanaan.',
+      },
+      {
+        key: 'lht_kak_penjaminan',
+        label: 'LHT C.4 Desain Kerangka Acuan Kerja Penjaminan Kualitas',
+        content:
+          'a. Tujuan dan ruang lingkup penugasan pengawasan\nb. Fokus, lokus, dan tempus\nc. Alokasi sumber daya dan kompetensi tim\nd. Risiko penugasan dan batasan tanggung jawab',
+      },
+      {
+        key: 'lht_simpulan',
+        label: 'LHT D. Simpulan dan Usulan Tindak Lanjut',
+        content:
+          'Rencana kegiatan pengawasan telah memenuhi kriteria yang ditetapkan dan dapat ditindaklanjuti ke tahap penyusunan Desain Penugasan Pengawasan (DPP).',
+      },
+    ],
+  },
+  {
+    index: 10,
+    name: 'Dokumen DPP',
+    shortName: 'Dokumen DPP',
+    subtitle: 'Format .docx · Desain Penugasan Pengawasan (A–G)',
+    templateVersion: 'TPL-DPP-v2.0',
+    group: 'cyan',
+    enabled: true,
+    headerTitle: 'DESAIN PENUGASAN PENGAWASAN',
+    openingText:
+      'Sesuai dengan hasil Pengembangan Informasi Awal (PIA) atas rencana penugasan dimaksud, kami menyusun Desain Penugasan Pengawasan (DPP) sebagai panduan perencanaan dan pelaksanaan penugasan dengan uraian sebagai berikut:',
+    closingNote:
+      'Demikian Desain Penugasan Pengawasan ini disusun sebagai acuan dalam pelaksanaan penugasan. Apabila selama pelaksanaan terdapat perubahan kondisi, informasi, atau risiko yang memengaruhi tujuan dan ruang lingkup penugasan, desain penugasan dapat disesuaikan berdasarkan pertimbangan profesional dan persetujuan pejabat yang berwenang.',
+    sectionsTemplate: [
+      {
+        key: 'dpp_hasil_diharapkan',
+        label: 'B. Informasi Hasil Pengawasan yang Diharapkan',
+        content:
+          'Narasi ruang lingkup, tujuan, sasaran, dan informasi hasil pengawasan yang diharapkan diperoleh sesuai hasil Pengembangan Informasi Awal (PIA).',
+      },
+      {
+        key: 'dpp_strategi',
+        label: 'C.1 Strategi Perangkat Daerah / Entitas',
+        content:
+          'Kebijakan atau arah utama perangkat daerah/entitas yang berkaitan dengan objek penugasan berdasarkan RPJMD, Renstra, Renja, dan kebijakan sektoral relevan.',
+      },
+      {
+        key: 'dpp_tujuan',
+        label: 'C.2 Tujuan & Indikator Kinerja Entitas',
+        content:
+          'Hasil yang ingin dicapai oleh perangkat daerah/entitas, termasuk sasaran, indikator, atau target kinerja berdasarkan Renstra, Perjanjian Kinerja, dan RKA/DPA.',
+      },
+      {
+        key: 'dpp_proses_bisnis',
+        label: 'C.3 Proses Bisnis Utama',
+        content:
+          'Alur pelaksanaan kegiatan dari awal sampai akhir, pihak yang terlibat, dokumen atau sistem yang digunakan, serta titik proses yang memerlukan perhatian khusus.',
+      },
+      {
+        key: 'dpp_risiko_entitas',
+        label: 'C.4 Risiko Perangkat Daerah / Entitas',
+        content:
+          'Kemungkinan permasalahan yang dapat menghambat pencapaian tujuan beserta penyebab, dampak, dan pengendalian yang telah dilakukan berdasarkan Register Risiko.',
+      },
+      {
+        key: 'dpp_fokus_lokus_tempus',
+        label: 'D. Fokus, Lokus dan Tempus Penugasan',
+        content:
+          'Fokus: Aspek utama program/kegiatan/proses bisnis yang diawasi.\nLokus: Perangkat daerah/unit kerja/lokasi objek pengawasan.\nTempus: Periode tahun anggaran dan rentang waktu kejadian yang diuji.',
+      },
+      {
+        key: 'dpp_kompetensi',
+        label: 'E. Kompetensi Tim yang Dibutuhkan',
+        content:
+          'Auditor bersertifikat JFA/CGAA atau kompetensi teknis sesuai bidang pengawasan, pengadaan barang/jasa, atau keuangan daerah.',
+      },
+      {
+        key: 'dpp_risiko_mitigasi',
+        label: 'F.1 Risiko Penugasan & Strategi Mitigasi (format: Risiko => Mitigasi per baris)',
+        content:
+          'Data dan dokumen yang disampaikan tidak lengkap atau terlambat => Meminta data lebih awal, menetapkan batas waktu penyampaian, dan menggunakan sumber data alternatif yang sah.\nKeterbatasan waktu pelaksanaan lapangan => Menyusun prioritas pengujian berbasis risiko dan membagi penugasan kertas kerja secara proporsional.',
+      },
+      {
+        key: 'dpp_batasan',
+        label: 'F.2 Batasan Tanggung Jawab Tim Pengawasan',
+        content:
+          '1. Tim pengawasan bertanggung jawab melaksanakan penugasan sesuai tujuan, ruang lingkup, metodologi, standar, kode etik, dan waktu yang ditetapkan.\n2. Perangkat daerah/entitas bertanggung jawab atas kelengkapan, keabsahan, dan ketepatan data, dokumen, informasi, serta keterangan yang disampaikan kepada tim.\n3. Simpulan hasil pengawasan disusun berdasarkan bukti diperoleh selama penugasan dan terbatas pada fokus, lokus, serta tempus yang ditetapkan.',
+      },
+      {
+        key: 'dpp_metodologi',
+        label: 'G.1 Metodologi Pengawasan',
+        content:
+          'Metodologi ditetapkan dengan mempertimbangkan tujuan penugasan, informasi hasil pengawasan yang dibutuhkan, risiko, fokus/lokus/tempus, serta ketersediaan bukti melalui penelaahan dokumen, analisis data, klarifikasi, konfirmasi, perhitungan ulang, uji petik, dan observasi lapangan.',
+      },
+      {
+        key: 'dpp_tujuan_tentatif',
+        label: 'G.2 Tujuan Tentatif (TAO / TRO / TEO / TMO)',
+        content:
+          '1. Menilai apakah kebijakan, proses bisnis, dan pengendalian intern telah memadai serta dilaksanakan sesuai ketentuan peraturan perundang-undangan.\n2. Menelaah kelengkapan bukti pertanggungjawaban, efisiensi, dan efektivitas pelaksanaan program/kegiatan.',
+      },
+    ],
   },
 ];

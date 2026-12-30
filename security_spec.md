@@ -4,7 +4,7 @@
 1. Every document under `/users/{userId}` and its subcollections (`sections`, `opdChunks`) belongs exclusively to the verified Firebase user whose `uid == userId` and `email_verified == true`.
 2. Unauthenticated or unverified users cannot read, list, create, update, or delete any document.
 3. No document ID may exceed 128 characters or contain characters outside `^[a-zA-Z0-9_\-]+$`.
-4. `sectionId` must strictly match the allowlist of 13 application state slices.
+4. `sectionId` must strictly match the allowlist of 15 application state slices (including `pkptItems` and `ranwasItems`).
 5. `chunkId` must strictly match `^chunk_[0-9]+$`.
 6. `ownerId`, `uid`, `section`, `chunkIndex`, and `createdAt` are immutable after document creation.
 7. `createdAt` (on create) and `updatedAt` (on create & update) must strictly equal `request.time`.

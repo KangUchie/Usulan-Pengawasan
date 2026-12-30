@@ -105,6 +105,18 @@ export function formatNowTimestampId(): string {
   return `${d} ${m} ${y}, ${hh}:${mm}`;
 }
 
+export function formatDateTimeId(isoOrText: string): string {
+  if (!isoOrText) return '-';
+  const parsed = new Date(isoOrText);
+  if (Number.isNaN(parsed.getTime())) return isoOrText;
+  const d = String(parsed.getDate()).padStart(2, '0');
+  const m = MONTHS_ID_SHORT[parsed.getMonth()];
+  const y = parsed.getFullYear();
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  return `${d} ${m} ${y}, ${hh}:${mm}`;
+}
+
 export function formatRupiah(value: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

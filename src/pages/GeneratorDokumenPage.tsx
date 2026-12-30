@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Cloud,
   Download,
   FileBadge,
   Files,
+  FileSearch,
   FileSignature,
   FileText,
   MapPin,
@@ -81,6 +83,10 @@ export const GeneratorDokumenPage: React.FC = () => {
         return MapPin;
       case 8:
         return FileBadge;
+      case 9:
+        return FileSearch;
+      case 10:
+        return ClipboardList;
       default:
         return ClipboardCheck;
     }
