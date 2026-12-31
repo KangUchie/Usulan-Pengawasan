@@ -7,14 +7,20 @@ export const ADMIN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
 ];
 
 export const ROUTE_REQUIRED_PERMISSION: Partial<Record<NavRoute, PermissionKey>> = {
+  dashboard: 'view_dashboard',
+  pkpt: 'manage_pkpt',
+  ranwas: 'manage_ranwas',
+  'kendali-mutu': 'manage_km',
   usulan: 'create_usulan',
+  daftar: 'view_daftar',
   verifikasi: 'verify_usulan',
   'persetujuan-irban': 'approve_irban',
   'persetujuan-inspektur': 'approve_inspektur',
   'nomor-sp': 'issue_sp',
   generator: 'generate_docs',
   monitoring: 'manage_monitoring',
-  arsip: 'generate_docs',
+  arsip: 'view_arsip',
+  'master-dokumen': 'view_master_dokumen',
   master: 'manage_master',
   pengaturan: 'manage_settings',
 };
@@ -44,6 +50,7 @@ export function sanitizeRolePermissions(map: RolePermissionMap): RolePermissionM
       ADMIN_ONLY_PERMISSIONS.forEach((perm) => {
         if (!deduped.includes(perm)) deduped.push(perm);
       });
+      if (!deduped.includes('view_dashboard')) deduped.push('view_dashboard');
       next[role] = deduped;
     } else {
       next[role] = deduped.filter((perm) => !ADMIN_ONLY_PERMISSIONS.includes(perm));
@@ -60,10 +67,6 @@ export function checkRouteAccess(
   // Halaman Master Data dan Pengaturan mutlak hanya untuk akun Admin
   if (isAdminOnlyRoute(route)) {
     return role === 'Admin';
-  }
-  // Halaman ringkasan utama, PKPT, Ranwas & daftar penugasan dapat dibuka semua role
-  if (route === 'dashboard' || route === 'pkpt' || route === 'ranwas' || route === 'daftar') {
-    return true;
   }
   const required = ROUTE_REQUIRED_PERMISSION[route];
   if (!required) return true;

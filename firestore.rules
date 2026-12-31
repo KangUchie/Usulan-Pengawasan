@@ -35,7 +35,7 @@ service cloud.firestore {
     function isValidSectionId(sectionId) {
       return isValidId(sectionId)
         && sectionId.size() <= 64
-        && sectionId.matches('^(assignments|documents|pkptItems|ranwasItems|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$');
+        && sectionId.matches('^(assignments|documents|pkptItems|ranwasItems|kmRequirements|kmDocuments|masterPegawai|masterJenisPengawasan|masterPenanggungJawab|masterJabatan|masterPangkat|settings|notifications|userProfiles|rolePermissions|auditLogs|docTemplates)$');
     }
 
     function isValidChunkId(chunkId) {
@@ -48,13 +48,13 @@ service cloud.firestore {
       return assetKey is string
         && assetKey.size() > 0
         && assetKey.size() <= 64
-        && assetKey.matches('^(kop_dinas|logo_aplikasi|tpl_[0-9]+)$');
+        && assetKey.matches('^(kop_dinas|logo_aplikasi|tpl_[0-9]+|kmtpl_[a-zA-Z0-9_\\-]+)$');
     }
 
     function isValidAssetChunkId(chunkId) {
       return isValidId(chunkId)
         && chunkId.size() <= 80
-        && chunkId.matches('^(kop_dinas|logo_aplikasi|tpl_[0-9]+)__[0-9]+$');
+        && chunkId.matches('^(kop_dinas|logo_aplikasi|tpl_[0-9]+|kmtpl_[a-zA-Z0-9_\\-]+)__[0-9]+$');
     }
 
     // --- Validation Blueprints (called on BOTH create & update) ---
@@ -165,7 +165,7 @@ service cloud.firestore {
         allow delete: if isValidId(userId) && isValidChunkId(chunkId) && isOwner(userId);
       }
 
-      // --- Chunked Assets (KOP Dinas, Logo Aplikasi, Dokumen Template) ---
+      // --- Chunked Assets (KOP Dinas, Logo Aplikasi, Dokumen Template, Contoh Template Master Dokumen) ---
       match /assetChunks/{chunkId} {
         allow get: if isValidId(userId) && isValidAssetChunkId(chunkId) && isOwner(userId);
         allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;

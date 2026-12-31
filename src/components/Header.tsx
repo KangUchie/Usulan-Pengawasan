@@ -24,6 +24,10 @@ const ROUTE_META: Record<NavRoute, { breadcrumb: string; title: string }> = {
   dashboard: { breadcrumb: 'Dashboard Utama', title: 'RINGKASAN PENUGASAN APIP' },
   pkpt: { breadcrumb: 'Program Kerja (PKPT)', title: 'PROGRAM KERJA PENGAWASAN TAHUNAN (PKPT)' },
   ranwas: { breadcrumb: 'Perencanaan (Ranwas)', title: 'PERENCANAAN PENGAWASAN (RANWAS)' },
+  'kendali-mutu': {
+    breadcrumb: 'Kendali Mutu (KM)',
+    title: 'KENDALI MUTU PENGAWASAN (KM)',
+  },
   usulan: { breadcrumb: 'Usulan Penugasan', title: 'FORMULIR USULAN PENUGASAN' },
   daftar: { breadcrumb: 'Daftar Penugasan', title: 'DAFTAR PENUGASAN APIP' },
   verifikasi: { breadcrumb: 'Verifikasi Administrasi', title: 'VERIFIKASI ADMINISTRASI' },
@@ -37,6 +41,10 @@ const ROUTE_META: Record<NavRoute, { breadcrumb: string; title: string }> = {
   monitoring: { breadcrumb: 'Monitoring Penugasan', title: 'MONITORING PENUGASAN' },
   arsip: { breadcrumb: 'Arsip Digital', title: 'ARSIP DIGITAL PENUGASAN' },
   master: { breadcrumb: 'Master Data', title: 'MASTER DATA OPD & PEGAWAI' },
+  'master-dokumen': {
+    breadcrumb: 'Master Dokumen',
+    title: 'MASTER TEMPLATE DOKUMEN PENGAWASAN',
+  },
   pengaturan: { breadcrumb: 'Pengaturan', title: 'PENGATURAN SISTEM' },
 };
 

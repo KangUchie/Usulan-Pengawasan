@@ -6,9 +6,11 @@ import {
   ClipboardList,
   Database,
   FileCheck2,
+  FileCog,
   FilePlus2,
   FileText,
   FolderArchive,
+  FolderCheck,
   Hash,
   LayoutDashboard,
   PanelLeftClose,
@@ -47,6 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setActiveRoute,
     setEditingAssignmentId,
     assignments,
+    kmDocuments,
     settings,
     canAccessRoute,
   } = useApipStore();
@@ -57,11 +60,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const irbanCount = assignments.filter((a) => a.status === 'Menunggu Persetujuan Irban').length;
   const inspekturCount = assignments.filter((a) => a.status === 'Menunggu Persetujuan').length;
   const siapSpCount = assignments.filter((a) => a.status === 'Disetujui').length;
+  const kmQueueCount = kmDocuments.filter(
+    (d) => d.status === 'DIUPLOAD' || d.status === 'DIREVIEW' || d.status === 'REVIEW_ULANG'
+  ).length;
 
   const allNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'pkpt', label: 'Program Kerja (PKPT)', icon: BookOpenCheck },
     { id: 'ranwas', label: 'Perencanaan (Ranwas)', icon: ClipboardCheck },
+    {
+      id: 'kendali-mutu',
+      label: 'Kendali Mutu (KM)',
+      icon: FolderCheck,
+      badgeCount: kmQueueCount,
+    },
     { id: 'usulan', label: 'Usulan Penugasan', icon: FilePlus2 },
     { id: 'daftar', label: 'Daftar Penugasan', icon: ClipboardList },
     {
@@ -92,6 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'monitoring', label: 'Monitoring Penugasan', icon: Activity },
     { id: 'arsip', label: 'Arsip Digital', icon: FolderArchive },
     { id: 'master', label: 'Master Data', icon: Database },
+    { id: 'master-dokumen', label: 'Master Dokumen', icon: FileCog },
     { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   ];
 

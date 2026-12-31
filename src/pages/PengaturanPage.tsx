@@ -31,10 +31,9 @@ import { DriveFileItem } from '../services/googleDrive';
 import { BackupPayload } from '../types';
 import { RoleAccessPanel } from '../components/settings/RoleAccessPanel';
 import { AuditLogPanel } from '../components/settings/AuditLogPanel';
-import { DocumentTemplatePanel } from '../components/settings/DocumentTemplatePanel';
 import { DasarSpPanel } from '../components/settings/DasarSpPanel';
 
-type SettingsTab = 'lembaga' | 'instansi' | 'templates' | 'dasar-sp' | 'roles' | 'audit' | 'backup';
+type SettingsTab = 'lembaga' | 'instansi' | 'dasar-sp' | 'roles' | 'audit' | 'backup';
 
 const MAX_KOP_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_LOGO_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
@@ -61,7 +60,6 @@ export const PengaturanPage: React.FC = () => {
     activeUser,
     userProfiles,
     auditLogs,
-    docTemplates,
     settings,
     tahunAnggaran,
     setTahunAnggaran,
@@ -427,12 +425,6 @@ export const PengaturanPage: React.FC = () => {
     { id: 'lembaga', label: 'Informasi Lembaga', icon: <Building2 className="w-4 h-4" /> },
     { id: 'instansi', label: 'Identitas & Tahun Anggaran', icon: <CalendarRange className="w-4 h-4" /> },
     {
-      id: 'templates',
-      label: 'Template Dokumen',
-      icon: <FileText className="w-4 h-4" />,
-      badge: docTemplates.filter((t) => t.enabled).length,
-    },
-    {
       id: 'dasar-sp',
       label: 'Dasar Surat Perintah',
       icon: <FileText className="w-4 h-4" />,
@@ -517,9 +509,6 @@ export const PengaturanPage: React.FC = () => {
           })}
         </nav>
       </div>
-
-      {/* TAB: TEMPLATE DOKUMEN */}
-      {activeTab === 'templates' && <DocumentTemplatePanel />}
 
       {/* TAB: DASAR SP */}
       {activeTab === 'dasar-sp' && <DasarSpPanel />}
@@ -1433,7 +1422,7 @@ export const PengaturanPage: React.FC = () => {
                 ))}
               </div>
               <p className="font-body text-[12px] text-on-surface-variant">
-                Pengaturan Lembaga, Template Dokumen, serta Role &amp; Hak Akses juga tetap aman.
+                Pengaturan Lembaga, Dokumen Usulan Pengawasan, serta Role &amp; Hak Akses juga tetap aman.
               </p>
             </div>
           </div>
@@ -1940,7 +1929,7 @@ export const PengaturanPage: React.FC = () => {
                 Seluruh Data Master ({masterOpd.length} Entitas Auditi, {masterPegawai.length}{' '}
                 Pegawai APIP, {masterJenisPengawasan.length} Jenis Pengawasan,{' '}
                 {masterPenanggungJawab.length} Penanggung Jawab, {masterJabatan.length} Jabatan,{' '}
-                {masterPangkat.length} Pangkat), Pengaturan, Template Dokumen, dan Hak Akses tetap
+                {masterPangkat.length} Pangkat), Pengaturan, Dokumen Usulan Pengawasan, dan Hak Akses tetap
                 aman dan tidak berubah.
               </span>
             </div>

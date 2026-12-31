@@ -127,13 +127,21 @@ export const USER_ROLE_OPTIONS: {
 ];
 
 export type PermissionKey =
+  | 'view_dashboard'
+  | 'manage_pkpt'
+  | 'manage_ranwas'
+  | 'manage_km'
   | 'create_usulan'
+  | 'view_daftar'
   | 'verify_usulan'
   | 'approve_irban'
   | 'approve_inspektur'
   | 'issue_sp'
   | 'manage_monitoring'
   | 'generate_docs'
+  | 'view_arsip'
+  | 'view_master_dokumen'
+  | 'manage_master_dokumen'
   | 'manage_master'
   | 'manage_settings'
   | 'view_audit_log';
@@ -141,16 +149,29 @@ export type PermissionKey =
 export const PERMISSION_DEFINITIONS: {
   key: PermissionKey;
   label: string;
-  group: 'Penugasan' | 'Persetujuan' | 'Dokumen & Monitoring' | 'Administrasi';
+  group:
+    | 'Ringkasan & Perencanaan'
+    | 'Penugasan'
+    | 'Persetujuan'
+    | 'Dokumen & Monitoring'
+    | 'Administrasi';
 }[] = [
+  { key: 'view_dashboard', label: 'Akses Dashboard', group: 'Ringkasan & Perencanaan' },
+  { key: 'manage_pkpt', label: 'Program Kerja (PKPT)', group: 'Ringkasan & Perencanaan' },
+  { key: 'manage_ranwas', label: 'Perencanaan (Ranwas)', group: 'Ringkasan & Perencanaan' },
+  { key: 'manage_km', label: 'Kendali Mutu (KM)', group: 'Ringkasan & Perencanaan' },
   { key: 'create_usulan', label: 'Buat & Edit Usulan', group: 'Penugasan' },
+  { key: 'view_daftar', label: 'Daftar Penugasan', group: 'Penugasan' },
   { key: 'verify_usulan', label: 'Verifikasi Administrasi', group: 'Persetujuan' },
   { key: 'approve_irban', label: 'Persetujuan Irban', group: 'Persetujuan' },
   { key: 'approve_inspektur', label: 'Persetujuan Inspektur', group: 'Persetujuan' },
   { key: 'issue_sp', label: 'Terbitkan Nomor SP', group: 'Persetujuan' },
   { key: 'manage_monitoring', label: 'Update Progres Monitoring', group: 'Dokumen & Monitoring' },
   { key: 'generate_docs', label: 'Generate & Unduh Dokumen', group: 'Dokumen & Monitoring' },
+  { key: 'view_arsip', label: 'Arsip Digital', group: 'Dokumen & Monitoring' },
+  { key: 'view_master_dokumen', label: 'Akses Master Dokumen', group: 'Dokumen & Monitoring' },
   { key: 'manage_master', label: 'Kelola Master Data (Khusus Admin)', group: 'Administrasi' },
+  { key: 'manage_master_dokumen', label: 'Kelola Master Dokumen', group: 'Administrasi' },
   { key: 'manage_settings', label: 'Kelola Pengaturan & Role (Khusus Admin)', group: 'Administrasi' },
   { key: 'view_audit_log', label: 'Lihat & Ekspor Audit Log', group: 'Administrasi' },
 ];
@@ -186,6 +207,7 @@ export type NavRoute =
   | 'dashboard'
   | 'pkpt'
   | 'ranwas'
+  | 'kendali-mutu'
   | 'usulan'
   | 'daftar'
   | 'verifikasi'
@@ -196,6 +218,7 @@ export type NavRoute =
   | 'monitoring'
   | 'arsip'
   | 'master'
+  | 'master-dokumen'
   | 'pengaturan';
 
 export interface UserProfile {
@@ -556,6 +579,8 @@ export interface BackupPayload {
     documents: GeneratedDocument[];
     pkptItems?: PkptProgram[];
     ranwasItems?: RanwasPlan[];
+    kmRequirements?: KmDocumentRequirement[];
+    kmDocuments?: KmAssignmentDocument[];
     masterOpd: MasterOpd[];
     masterPegawai: MasterPegawai[];
     masterJenisPengawasan: MasterJenisPengawasan[];
@@ -605,113 +630,112 @@ export const DOC_TEMPLATES: DocumentTemplateConfig[] = [
     index: 1,
     name: 'Kartu Penugasan & Surat Pengantar',
     shortName: 'Kartu Penugasan',
-    subtitle: 'Format .docx · Template Resmi v2.4',
-    templateVersion: 'TPL-KP-v2.4',
+    subtitle: 'Format .docx · KMA 04 & Surat Pengantar',
+    templateVersion: 'TPL-KP-v3.0',
     group: 'primary',
     enabled: true,
-    headerTitle: 'KARTU PENUGASAN & SURAT PENGANTAR',
+    headerTitle: 'KARTU PENUGASAN',
     openingText:
-      'Dalam rangka pelaksanaan Program Kerja Pengawasan Tahunan (PKPT), bersama ini disampaikan Kartu Penugasan dan Surat Pengantar tim pengawasan.',
+      'Format KMA 04 Kartu Penugasan Inspektorat Daerah Kabupaten Sumedang lengkap dengan rincian auditi, susunan tim, anggaran, dan halaman Surat Pengantar.',
     closingNote:
-      'Kartu penugasan ini wajib dilampirkan pada berkas kendali mutu penugasan pengawasan.',
+      'Usulan Kartu Penugasan sebanyak 1 (satu) eksemplar untuk dijadikan dasar penetapan Surat Penugasan.',
   },
   {
     index: 2,
     name: 'Surat Perintah (SP)',
     shortName: 'Surat Perintah',
-    subtitle: 'Format .docx · Dasar Penugasan Resmi',
-    templateVersion: 'TPL-SP-v2.4',
+    subtitle: 'Format .docx · TTE BSrE & Catatan UPG',
+    templateVersion: 'TPL-SP-v3.0',
     group: 'primary',
     enabled: true,
-    headerTitle: 'SURAT PERINTAH TUGAS',
+    headerTitle: 'SURAT PERINTAH',
     openingText:
-      'Inspektur Daerah Kabupaten Sumedang menugaskan pegawai yang tercantum di bawah ini untuk melaksanakan tugas pengawasan sesuai ruang lingkup dan jadwal yang ditetapkan.',
+      'Dalam rangka penegakan integritas, untuk tidak menerima gratifikasi dan jika dalam keadaan tidak bisa menolak, maka harap segera melaporkan kepada Unit Pengendalian Gratifikasi (UPG).',
     closingNote:
-      'Demikian Surat Perintah ini dibuat untuk dilaksanakan dengan penuh tanggung jawab dan menyampaikan laporan hasil pengawasan.',
+      'Demikian Surat Perintah ini, agar dilaksanakan sebagaimana mestinya dengan penuh tanggung jawab.',
   },
   {
     index: 3,
     name: 'SPPD Depan',
     shortName: 'SPPD Depan',
-    subtitle: 'Format .docx · Perjalanan Dinas',
-    templateVersion: 'TPL-SPPD-v2.4',
+    subtitle: 'Format .docx · Format 10 Poin SPD',
+    templateVersion: 'TPL-SPPD-v3.0',
     group: 'primary',
     enabled: true,
-    headerTitle: 'SURAT PERJALANAN DINAS (SPPD)',
+    headerTitle: 'SURAT PERJALANAN DINAS (SPD)',
     openingText:
-      'Dokumen perintah perjalanan dinas dalam daerah bagi tim pengawasan Inspektorat Daerah Kabupaten Sumedang.',
+      'Surat Perjalanan Dinas (SPD) 10 poin dengan penandatangan Kuasa Pengguna Anggaran (Sekretaris Inspektorat Daerah Kabupaten Sumedang).',
     closingNote:
-      'Biaya perjalanan dinas dibebankan pada DPA Inspektorat Daerah Kabupaten Sumedang sesuai kode akun anggaran yang berlaku.',
+      'Pembebanan anggaran pada Instansi Inspektorat Daerah Kabupaten Sumedang sesuai kode akun anggaran yang berlaku.',
   },
   {
     index: 4,
     name: 'SPPD Belakang',
     shortName: 'SPPD Belakang',
-    subtitle: 'Format .docx · Lembar Pengesahan',
-    templateVersion: 'TPL-SPPD-B-v2.4',
+    subtitle: 'Format .docx · Lembar Visum Romawi I–VII',
+    templateVersion: 'TPL-SPPD-B-v3.0',
     group: 'primary',
     enabled: true,
-    headerTitle: 'LEMBAR PENGESAHAN SPPD (BELAKANG)',
+    headerTitle: 'LEMBAR VISUM SPPD (BELAKANG)',
     openingText:
-      'Lembar pencatatan keberangkatan, kedatangan, dan pengesahan pejabat di lokasi objek pengawasan.',
+      'Lembar pencatatan keberangkatan, kedatangan, dan pengesahan pejabat (Romawi I–VII) pada setiap tujuan OPD.',
     closingNote:
-      'Telah diperiksa dengan keterangan bahwa perjalanan dinas tersebut benar dilaksanakan atas perintah pejabat berwenang.',
+      'Telah diperiksa dengan keterangan bahwa perjalanan tersebut atas perintahnya dan semata-mata untuk kepentingan jabatan dalam waktu yang sesingkat-singkatnya.',
   },
   {
     index: 5,
     name: 'Review Sheet Inspektur',
     shortName: 'RS Inspektur',
-    subtitle: 'Format .docx · Per OPD',
-    templateVersion: 'TPL-RS-INS-v2.1',
+    subtitle: 'Format .docx · Header Kuning per OPD',
+    templateVersion: 'TPL-RS-INS-v3.0',
     group: 'purple',
     enabled: true,
-    headerTitle: 'REVIEW SHEET INSPEKTUR DAERAH',
+    headerTitle: 'REVIEW SHEET',
     openingText:
-      'Lembar reviu berjenjang tingkat Inspektur Daerah atas kertas kerja dan rancangan laporan hasil pengawasan.',
+      'Lembar reviu Inspektur Daerah Kabupaten Sumedang dengan header kuning (Nomor Urut, Reference, Permasalahan, Penyelesaian).',
     closingNote:
-      'Setiap catatan reviu agar ditindaklanjuti sebelum penerbitan laporan hasil pengawasan final.',
+      'INSPEKTUR DAERAH KABUPATEN SUMEDANG',
   },
   {
     index: 6,
     name: 'Review Sheet Pengendali Mutu',
     shortName: 'RS Pengendali Mutu',
-    subtitle: 'Format .docx · Per OPD',
-    templateVersion: 'TPL-RS-PM-v2.1',
+    subtitle: 'Format .docx · Header Putih/Abu per OPD',
+    templateVersion: 'TPL-RS-PM-v3.0',
     group: 'purple',
     enabled: true,
-    headerTitle: 'REVIEW SHEET PENGENDALI MUTU',
+    headerTitle: 'REVIEW SHEET',
     openingText:
-      'Lembar reviu pengendalian mutu oleh Inspektur Pembantu (Irban) atas pelaksanaan dan substansi hasil pengawasan.',
+      'Lembar reviu Pengendali Mutu (Inspektur Pembantu) dengan header putih/abu muda (Nomor Urut, Reference, Permasalahan, Penyelesaian).',
     closingNote:
-      'Pastikan seluruh bukti dukung dan simpulan telah memenuhi standar mutu pengawasan APIP.',
+      'PENGENDALI MUTU',
   },
   {
     index: 7,
     name: 'Review Sheet Pengendali Teknis',
     shortName: 'RS Pengendali Teknis',
-    subtitle: 'Format .docx · Per OPD',
-    templateVersion: 'TPL-RS-PT-v2.1',
+    subtitle: 'Format .docx · Header Hijau per OPD',
+    templateVersion: 'TPL-RS-PT-v3.0',
     group: 'purple',
     enabled: true,
-    headerTitle: 'REVIEW SHEET PENGENDALI TEKNIS',
+    headerTitle: 'REVIEW SHEET',
     openingText:
-      'Lembar reviu teknis oleh Supervisor / Pengendali Teknis terhadap kecukupan prosedur dan kertas kerja tim.',
+      'Lembar reviu Pengendali Teknis dengan header hijau (Nomor Urut, Reference, Permasalahan, Penyelesaian).',
     closingNote:
-      'Ketua Tim wajib memberikan tanggapan penyelesaian atas seluruh poin reviu teknis.',
+      'PENGENDALI TEKNIS',
   },
   {
     index: 8,
-    name: 'SPTJM',
-    shortName: 'SPTJM',
-    subtitle: 'Format .docx · Pertanggungjawaban',
-    templateVersion: 'TPL-SPTJM-v2.0',
+    name: 'SPTJMB',
+    shortName: 'SPTJMB',
+    subtitle: 'Format .docx · Tanggung Jawab Mutlak Bersama',
+    templateVersion: 'TPL-SPTJMB-v3.0',
     group: 'cyan',
     enabled: true,
-    headerTitle: 'SURAT PERNYATAAN TANGGUNG JAWAB MUTLAK (SPTJM)',
-    openingText:
-      'Dengan ini menyatakan bertanggung jawab penuh secara mutlak atas kebenaran data, pelaksanaan tugas, dan pertanggungjawaban biaya penugasan.',
+    headerTitle: 'SURAT PERNYATAAN TANGGUNG JAWAB MUTLAK BERSAMA (SPTJMB)',
+    openingText: 'Kami yang bertandatangan di bawah ini menyatakan bahwa :',
     closingNote:
-      'Apabila di kemudian hari terdapat ketidaksesuaian, penanda tangan bersedia mempertanggungjawabkan sesuai ketentuan perundang-undangan.',
+      'Demikian Surat Pernyataan Tanggung Jawab Mutlak Bersama (SPTJMB) ini kami buat, untuk digunakan sebagaimana mestinya.',
   },
   {
     index: 9,
@@ -896,3 +920,145 @@ export const DOC_TEMPLATES: DocumentTemplateConfig[] = [
     ],
   },
 ];
+
+// ============================================================
+// MODUL KENDALI MUTU (KM)
+// ============================================================
+
+export type KmDocumentStage = 'PERENCANAAN' | 'PELAKSANAAN' | 'PELAPORAN';
+
+export type KmDocumentStatus =
+  | 'BELUM_ADA'
+  | 'DRAFT'
+  | 'DIUPLOAD'
+  | 'DIREVIEW'
+  | 'PERLU_PERBAIKAN'
+  | 'REVISI'
+  | 'REVIEW_ULANG'
+  | 'DISETUJUI'
+  | 'FINAL';
+
+export type KmReviewStatus =
+  | 'DISETUJUI'
+  | 'PERLU_PERBAIKAN'
+  | 'TIDAK_SESUAI'
+  | 'REVIEW_ULANG';
+
+export interface KmDocumentRequirement {
+  id: string;
+  code: string;
+  name: string;
+  stage: KmDocumentStage;
+  categoryName?: string;
+  inspectionType?: string;
+  appliesTo?: string;
+  isMandatory: boolean;
+  requiresReview?: boolean;
+  requiresApproval?: boolean;
+  sortOrder: number;
+  description: string;
+  allowedExtensions: string[];
+  maxFileSizeMb: number;
+  isActive: boolean;
+  updatedAt?: string;
+  sampleTemplateFileName?: string;
+  sampleTemplateMimeType?: string;
+  sampleTemplateSizeBytes?: number;
+  sampleTemplateDataUrl?: string;
+  sampleTemplateUploadedAt?: string;
+  sampleTemplateUploadedBy?: string;
+}
+
+export interface KmDocumentVersion {
+  id: string;
+  versionNumber: number;
+  versionLabel: string;
+  fileName: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  changeNotes: string;
+  uploadedBy: string;
+  uploadedByRole: string;
+  uploadedAt: string;
+}
+
+export interface KmDocumentReview {
+  id: string;
+  versionNumber: number;
+  reviewerName: string;
+  reviewerRole: string;
+  status: KmReviewStatus;
+  notes: string;
+  recommendation?: string;
+  reviewedAt: string;
+}
+
+export interface KmAssignmentDocument {
+  id: string;
+  assignmentId: string;
+  requirementId: string;
+  requirementCode: string;
+  requirementName: string;
+  stage: KmDocumentStage;
+  isMandatory: boolean;
+  status: KmDocumentStatus;
+  documentNumber?: string;
+  documentDate?: string;
+  title?: string;
+  description?: string;
+  currentVersion: number;
+  currentFileName?: string;
+  currentFileSizeBytes?: number;
+  currentMimeType?: string;
+  lastUploadedBy?: string;
+  lastUploadedAt?: string;
+  lastReviewedBy?: string;
+  lastReviewedAt?: string;
+  lastReviewNotes?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  finalizedBy?: string;
+  finalizedAt?: string;
+  isLocked: boolean;
+  versions: KmDocumentVersion[];
+  reviews: KmDocumentReview[];
+  updatedAt: string;
+}
+
+export interface KmDocumentKpi {
+  totalRequired: number;
+  mandatoryRequired: number;
+  mandatoryAvailable: number;
+  mandatoryFinal: number;
+  availableCount: number;
+  finalCount: number;
+  needsRevisionCount: number;
+  notYetAvailableCount: number;
+  reviewQueueCount: number;
+  completenessRate: number;
+  availabilityRate: number;
+  statusCategory: 'LENGKAP' | 'HAMPIR_LENGKAP' | 'BELUM_LENGKAP' | 'KRITIS';
+}
+
+export interface KmUploadPayload {
+  assignmentId: string;
+  requirementId: string;
+  documentNumber?: string;
+  documentDate?: string;
+  title?: string;
+  description?: string;
+  changeNotes: string;
+  fileName: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  fileObj?: File | null;
+}
+
+export interface KmReviewPayload {
+  assignmentId: string;
+  requirementId: string;
+  status: KmReviewStatus;
+  notes: string;
+  recommendation?: string;
+}
+

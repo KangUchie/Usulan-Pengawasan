@@ -26,6 +26,10 @@ import {
   DocumentTemplateConfig,
   GeneratedDocument,
   IrbanCode,
+  KmAssignmentDocument,
+  KmDocumentRequirement,
+  KmReviewPayload,
+  KmUploadPayload,
   MasterJabatan,
   MasterJenisPengawasan,
   MasterOpd,
@@ -44,6 +48,12 @@ import {
   UserRole,
   VerificationChecklist,
 } from '../types';
+import {
+  buildInitialKmDocuments,
+  INITIAL_KM_REQUIREMENTS,
+  KM_REVIEW_TO_DOC_STATUS,
+} from '../modules/kendali-mutu/kmSeeds';
+import { cacheKmSessionFile } from '../modules/kendali-mutu/fileSessionCache';
 import { User } from 'firebase/auth';
 import { formatNowTimestampId, formatSpNumber } from '../utils/dateUtils';
 import { generateAndDownloadDocx } from '../utils/docxGenerator';
@@ -86,6 +96,7 @@ import {
 import {
   chunkMasterOpd,
   computeAssetFingerprint,
+  getKmTemplateAssetKey,
   getTemplateAssetKey,
   KOP_ASSET_KEY,
   LIST_SECTION_IDS,
@@ -94,6 +105,7 @@ import {
   LOGO_ASSET_KEY,
   MAP_SECTION_IDS,
   sanitizeDocTemplatesForCloud,
+  sanitizeKmRequirementsForCloud,
   sanitizeSettingsForCloud,
   saveAssetChunks,
   saveListSection,
@@ -291,6 +303,28 @@ function normalizeRolePermissions(raw?: Partial<RolePermissionMap>): RolePermiss
       result[r] = Array.from(new Set(raw[r]!));
     }
   });
+  // Migrasi kompatibilitas mundur: jika kunci hak akses halaman baru belum pernah tersimpan di role mana pun,
+  // berikan nilai default agar pengguna lama tidak tiba-tiba kehilangan akses ke halaman yang sudah ada.
+  const migratedKeys: PermissionKey[] = [
+    'view_dashboard',
+    'manage_pkpt',
+    'manage_ranwas',
+    'manage_km',
+    'view_daftar',
+    'view_arsip',
+    'view_master_dokumen',
+    'manage_master_dokumen',
+  ];
+  migratedKeys.forEach((key) => {
+    const existsAnywhere = roles.some((r) => Array.isArray(raw[r]) && raw[r]!.includes(key));
+    if (!existsAnywhere) {
+      roles.forEach((r) => {
+        if (DEFAULT_ROLE_PERMISSIONS[r].includes(key) && !result[r].includes(key)) {
+          result[r] = [...result[r], key];
+        }
+      });
+    }
+  });
   if (!result.Admin.includes('manage_settings')) {
     result.Admin = [...result.Admin, 'manage_settings'];
   }
@@ -302,6 +336,8 @@ interface PersistedState {
   documents: GeneratedDocument[];
   pkptItems: PkptProgram[];
   ranwasItems: RanwasPlan[];
+  kmRequirements: KmDocumentRequirement[];
+  kmDocuments: KmAssignmentDocument[];
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -483,6 +519,21 @@ interface ApipContextValue {
   updateRanwasItem: (id: string, partial: Partial<Omit<RanwasPlan, 'id'>>) => void;
   deleteRanwasItem: (id: string) => void;
   convertRanwasToAssignment: (ranwasId: string, submitDirectly?: boolean) => AssignmentRecord | null;
+  kmRequirements: KmDocumentRequirement[];
+  kmDocuments: KmAssignmentDocument[];
+  uploadKmDocument: (payload: KmUploadPayload) => void;
+  submitKmReview: (payload: KmReviewPayload) => void;
+  approveKmDocument: (assignmentId: string, requirementId: string) => void;
+  finalizeKmDocument: (assignmentId: string, requirementId: string) => void;
+  createKmRequirement: (
+    req: Omit<KmDocumentRequirement, 'id' | 'updatedAt'>
+  ) => void;
+  updateKmRequirement: (
+    id: string,
+    partial: Partial<Omit<KmDocumentRequirement, 'id'>>
+  ) => void;
+  toggleKmRequirementActive: (id: string) => void;
+  deleteKmRequirement: (id: string) => void;
   masterOpd: MasterOpd[];
   masterPegawai: MasterPegawai[];
   masterJenisPengawasan: MasterJenisPengawasan[];
@@ -518,9 +569,13 @@ interface ApipContextValue {
   generateDocument: (
     assignmentId: string,
     docTypeIndex: number,
-    autoDownload?: boolean
+    autoDownload?: boolean,
+    reviewModeOverride?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
   ) => Promise<GeneratedDocument | null>;
-  generateAllDocuments: (assignmentId: string) => Promise<number>;
+  generateAllDocuments: (
+    assignmentId: string,
+    reviewModeOverride?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
+  ) => Promise<number>;
   downloadDocument: (doc: GeneratedDocument) => Promise<void>;
   addMasterOpd: (opd: Omit<MasterOpd, 'id'>) => void;
   updateMasterOpd: (id: string, opd: Omit<MasterOpd, 'id'>) => void;
@@ -728,6 +783,18 @@ function loadInitialState(): PersistedState {
             Array.isArray(parsed.ranwasItems) && parsed.ranwasItems.length > 0
               ? parsed.ranwasItems
               : INITIAL_RANWAS_PLANS,
+          kmRequirements:
+            Array.isArray(parsed.kmRequirements) && parsed.kmRequirements.length > 0
+              ? parsed.kmRequirements
+              : INITIAL_KM_REQUIREMENTS,
+          kmDocuments: Array.isArray(parsed.kmDocuments)
+            ? parsed.kmDocuments
+            : buildInitialKmDocuments(
+                parsed.assignments,
+                Array.isArray(parsed.kmRequirements) && parsed.kmRequirements.length > 0
+                  ? parsed.kmRequirements
+                  : INITIAL_KM_REQUIREMENTS
+              ),
           masterOpd: loadedOpd,
           masterPegawai: loadedPegawai,
           masterJenisPengawasan: Array.isArray(parsed.masterJenisPengawasan)
@@ -761,6 +828,8 @@ function loadInitialState(): PersistedState {
     documents: INITIAL_DOCUMENTS,
     pkptItems: INITIAL_PKPT_PROGRAMS,
     ranwasItems: INITIAL_RANWAS_PLANS,
+    kmRequirements: INITIAL_KM_REQUIREMENTS,
+    kmDocuments: buildInitialKmDocuments(INITIAL_ASSIGNMENTS, INITIAL_KM_REQUIREMENTS),
     masterOpd: INITIAL_MASTER_OPD,
     masterPegawai: INITIAL_MASTER_PEGAWAI,
     masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -872,7 +941,16 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const storageState = {
+        ...state,
+        kmRequirements: state.kmRequirements.map((req) => {
+          if (!req.sampleTemplateDataUrl) return req;
+          const rest = { ...req };
+          delete rest.sampleTemplateDataUrl;
+          return rest;
+        }),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(storageState));
     } catch {
       // Ignore storage quota errors
     }
@@ -1950,7 +2028,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (
       assignmentId: string,
       docTypeIndex: number,
-      autoDownload = true
+      autoDownload = true,
+      reviewModeOverride?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
     ): Promise<GeneratedDocument | null> => {
       const assignment = state.assignments.find((a) => a.id === assignmentId);
       const template = state.docTemplates.find((t) => t.index === docTypeIndex);
@@ -1973,7 +2052,12 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
             template.name,
             fileName,
             state.settings,
-            template
+            template,
+            {
+              masterPegawai: state.masterPegawai,
+              masterPenanggungJawab: state.masterPenanggungJawab,
+              reviewMode: reviewModeOverride || assignment.modeReviewSheet,
+            }
           );
           sizeLabel = `${Math.max(12, Math.round(createdBlob.size / 1024))} KB`;
         }
@@ -2038,12 +2122,17 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       state.assignments,
       state.docTemplates,
       state.documents,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
       state.settings,
     ]
   );
 
   const generateAllDocuments = useCallback(
-    async (assignmentId: string): Promise<number> => {
+    async (
+      assignmentId: string,
+      reviewModeOverride?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
+    ): Promise<number> => {
       const assignment = state.assignments.find((a) => a.id === assignmentId);
       if (!assignment) return 0;
 
@@ -2081,7 +2170,12 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           `Paket Dokumen Penugasan APIP (${activeTemplates.length} Dokumen)`,
           `Paket_Lengkap_${assignment.nomorRegister}.docx`,
           state.settings,
-          spTpl
+          spTpl,
+          {
+            masterPegawai: state.masterPegawai,
+            masterPenanggungJawab: state.masterPenanggungJawab,
+            reviewMode: reviewModeOverride || assignment.modeReviewSheet,
+          }
         );
       } catch {
         // Metadata still created
@@ -2094,7 +2188,14 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return created.length;
     },
-    [state.assignments, state.docTemplates, state.documents, state.settings]
+    [
+      state.assignments,
+      state.docTemplates,
+      state.documents,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
+      state.settings,
+    ]
   );
 
   const downloadDocument = useCallback(
@@ -2105,10 +2206,21 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       const tpl = state.docTemplates.find((t) => t.index === doc.docTypeIndex);
-      await generateAndDownloadDocx(assignment, doc.docTypeName, doc.fileName, state.settings, tpl);
+      await generateAndDownloadDocx(assignment, doc.docTypeName, doc.fileName, state.settings, tpl, {
+        masterPegawai: state.masterPegawai,
+        masterPenanggungJawab: state.masterPenanggungJawab,
+        reviewMode: assignment.modeReviewSheet,
+      });
       showToast(`Mengunduh ${doc.fileName}...`, 'success');
     },
-    [showToast, state.assignments, state.docTemplates, state.settings]
+    [
+      showToast,
+      state.assignments,
+      state.docTemplates,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
+      state.settings,
+    ]
   );
 
   const addMasterOpd = useCallback(
@@ -3209,6 +3321,357 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]
   );
 
+  const uploadKmDocument = useCallback(
+    (payload: KmUploadPayload) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const req = prev.kmRequirements.find((r) => r.id === payload.requirementId);
+        if (!req) return prev;
+        const existing = prev.kmDocuments.find(
+          (d) =>
+            d.assignmentId === payload.assignmentId &&
+            d.requirementId === payload.requirementId
+        );
+        if (existing?.isLocked || existing?.status === 'FINAL') return prev;
+
+        const nextVersion = (existing?.currentVersion || 0) + 1;
+        if (payload.fileObj) {
+          cacheKmSessionFile(
+            payload.assignmentId,
+            payload.requirementId,
+            nextVersion,
+            payload.fileObj
+          );
+        }
+
+        const actor =
+          prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
+          prev.userProfiles[0] ||
+          USER_PROFILES[0];
+
+        const nextStatus =
+          existing?.status === 'PERLU_PERBAIKAN' || existing?.status === 'REVISI'
+            ? 'REVIEW_ULANG'
+            : 'DIUPLOAD';
+
+        const newVersion = {
+          id: `km-ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          versionNumber: nextVersion,
+          versionLabel: `V${nextVersion}`,
+          fileName: payload.fileName,
+          fileSizeBytes: payload.fileSizeBytes,
+          mimeType: payload.mimeType || 'application/octet-stream',
+          changeNotes: payload.changeNotes.trim() || `Unggah versi V${nextVersion}`,
+          uploadedBy: actor.name,
+          uploadedByRole: actor.roleLabel || actor.role,
+          uploadedAt: nowIso,
+        };
+
+        const updatedDoc: KmAssignmentDocument = {
+          id: existing?.id || `km-doc-${payload.assignmentId}-${req.id}`,
+          assignmentId: payload.assignmentId,
+          requirementId: req.id,
+          requirementCode: req.code,
+          requirementName: req.name,
+          stage: req.stage,
+          isMandatory: req.isMandatory,
+          status: nextStatus,
+          documentNumber: payload.documentNumber?.trim() || existing?.documentNumber,
+          documentDate: payload.documentDate || existing?.documentDate,
+          title: payload.title?.trim() || existing?.title || req.name,
+          description: payload.description?.trim() || existing?.description,
+          currentVersion: nextVersion,
+          currentFileName: payload.fileName,
+          currentFileSizeBytes: payload.fileSizeBytes,
+          currentMimeType: payload.mimeType || 'application/octet-stream',
+          lastUploadedBy: actor.name,
+          lastUploadedAt: nowIso,
+          lastReviewedBy: existing?.lastReviewedBy,
+          lastReviewedAt: existing?.lastReviewedAt,
+          lastReviewNotes: existing?.lastReviewNotes,
+          approvedBy: undefined,
+          approvedAt: undefined,
+          finalizedBy: undefined,
+          finalizedAt: undefined,
+          isLocked: false,
+          versions: [newVersion, ...(existing?.versions || [])],
+          reviews: existing?.reviews || [],
+          updatedAt: nowIso,
+        };
+
+        const nextKmDocs = existing
+          ? prev.kmDocuments.map((d) => (d.id === existing.id ? updatedDoc : d))
+          : [updatedDoc, ...prev.kmDocuments];
+
+        const assignment = prev.assignments.find((a) => a.id === payload.assignmentId);
+        return {
+          ...prev,
+          kmDocuments: nextKmDocs,
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: nextVersion > 1 ? 'Unggah Revisi Dokumen KM' : 'Unggah Dokumen KM',
+            targetRef: `${req.code} (${assignment?.nomorRegister || payload.assignmentId})`,
+            detail: `${req.name} versi V${nextVersion} (${payload.fileName}) diunggah oleh ${actor.name}.`,
+            irban: assignment?.irban,
+          }),
+        };
+      });
+      showToast('Dokumen kendali mutu berhasil diunggah.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const submitKmReview = useCallback(
+    (payload: KmReviewPayload) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const existing = prev.kmDocuments.find(
+          (d) =>
+            d.assignmentId === payload.assignmentId &&
+            d.requirementId === payload.requirementId
+        );
+        if (!existing || existing.isLocked || existing.status === 'FINAL') return prev;
+
+        const actor =
+          prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
+          prev.userProfiles[0] ||
+          USER_PROFILES[0];
+
+        const nextStatus = KM_REVIEW_TO_DOC_STATUS[payload.status];
+        const reviewEntry = {
+          id: `km-rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          versionNumber: existing.currentVersion || 1,
+          reviewerName: actor.name,
+          reviewerRole: actor.roleLabel || actor.role,
+          status: payload.status,
+          notes: payload.notes.trim(),
+          recommendation: payload.recommendation?.trim() || undefined,
+          reviewedAt: nowIso,
+        };
+
+        const updatedDoc: KmAssignmentDocument = {
+          ...existing,
+          status: nextStatus,
+          lastReviewedBy: actor.name,
+          lastReviewedAt: nowIso,
+          lastReviewNotes: payload.notes.trim(),
+          approvedBy: payload.status === 'DISETUJUI' ? actor.name : existing.approvedBy,
+          approvedAt: payload.status === 'DISETUJUI' ? nowIso : existing.approvedAt,
+          reviews: [reviewEntry, ...existing.reviews],
+          updatedAt: nowIso,
+        };
+
+        const assignment = prev.assignments.find((a) => a.id === payload.assignmentId);
+        return {
+          ...prev,
+          kmDocuments: prev.kmDocuments.map((d) =>
+            d.id === existing.id ? updatedDoc : d
+          ),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: 'Reviu Dokumen KM',
+            targetRef: `${existing.requirementCode} (${assignment?.nomorRegister || payload.assignmentId})`,
+            detail: `Hasil reviu: ${payload.status} — ${payload.notes.trim()}`,
+            irban: assignment?.irban,
+          }),
+        };
+      });
+      showToast('Hasil reviu kendali mutu berhasil disimpan.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const approveKmDocument = useCallback(
+    (assignmentId: string, requirementId: string) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const existing = prev.kmDocuments.find(
+          (d) => d.assignmentId === assignmentId && d.requirementId === requirementId
+        );
+        if (!existing || existing.isLocked || existing.status === 'FINAL') return prev;
+
+        const actor =
+          prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
+          prev.userProfiles[0] ||
+          USER_PROFILES[0];
+
+        const assignment = prev.assignments.find((a) => a.id === assignmentId);
+        return {
+          ...prev,
+          kmDocuments: prev.kmDocuments.map((d) =>
+            d.id === existing.id
+              ? {
+                  ...d,
+                  status: 'DISETUJUI',
+                  approvedBy: actor.name,
+                  approvedAt: nowIso,
+                  updatedAt: nowIso,
+                }
+              : d
+          ),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Persetujuan',
+            action: 'Persetujuan Dokumen KM',
+            targetRef: `${existing.requirementCode} (${assignment?.nomorRegister || assignmentId})`,
+            detail: `${existing.requirementName} disetujui oleh ${actor.name}.`,
+            irban: assignment?.irban,
+          }),
+        };
+      });
+      showToast('Dokumen kendali mutu disetujui.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const finalizeKmDocument = useCallback(
+    (assignmentId: string, requirementId: string) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const existing = prev.kmDocuments.find(
+          (d) => d.assignmentId === assignmentId && d.requirementId === requirementId
+        );
+        if (!existing || existing.isLocked || existing.status === 'FINAL') return prev;
+
+        const actor =
+          prev.userProfiles.find((u) => u.id === prev.activeUserId) ||
+          prev.userProfiles[0] ||
+          USER_PROFILES[0];
+
+        const assignment = prev.assignments.find((a) => a.id === assignmentId);
+        return {
+          ...prev,
+          kmDocuments: prev.kmDocuments.map((d) =>
+            d.id === existing.id
+              ? {
+                  ...d,
+                  status: 'FINAL',
+                  isLocked: true,
+                  approvedBy: d.approvedBy || actor.name,
+                  approvedAt: d.approvedAt || nowIso,
+                  finalizedBy: actor.name,
+                  finalizedAt: nowIso,
+                  updatedAt: nowIso,
+                }
+              : d
+          ),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Persetujuan',
+            action: 'Finalisasi & Kunci Dokumen KM',
+            targetRef: `${existing.requirementCode} (${assignment?.nomorRegister || assignmentId})`,
+            detail: `${existing.requirementName} difinalkan dan dikunci oleh ${actor.name}.`,
+            irban: assignment?.irban,
+          }),
+        };
+      });
+      showToast('Dokumen berhasil difinalkan dan dikunci.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const createKmRequirement = useCallback(
+    (req: Omit<KmDocumentRequirement, 'id' | 'updatedAt'>) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const created: KmDocumentRequirement = {
+          ...req,
+          id: `km-req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code: req.code.trim().toUpperCase(),
+          name: req.name.trim(),
+          updatedAt: nowIso,
+        };
+        return {
+          ...prev,
+          kmRequirements: [...prev.kmRequirements, created],
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: 'Tambah Persyaratan Dokumen KM',
+            targetRef: created.code,
+            detail: `Menambahkan persyaratan "${created.name}" pada tahap ${created.stage}.`,
+          }),
+        };
+      });
+      showToast('Persyaratan dokumen KM berhasil ditambahkan.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const updateKmRequirement = useCallback(
+    (id: string, partial: Partial<Omit<KmDocumentRequirement, 'id'>>) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const target = prev.kmRequirements.find((r) => r.id === id);
+        if (!target) return prev;
+        const updated: KmDocumentRequirement = {
+          ...target,
+          ...partial,
+          code: (partial.code ?? target.code).trim().toUpperCase(),
+          name: (partial.name ?? target.name).trim(),
+          updatedAt: nowIso,
+        };
+        return {
+          ...prev,
+          kmRequirements: prev.kmRequirements.map((r) => (r.id === id ? updated : r)),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: 'Perbarui Persyaratan Dokumen KM',
+            targetRef: updated.code,
+            detail: `Memperbarui persyaratan "${updated.name}".`,
+          }),
+        };
+      });
+      showToast('Persyaratan dokumen KM diperbarui.', 'success');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const toggleKmRequirementActive = useCallback(
+    (id: string) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const target = prev.kmRequirements.find((r) => r.id === id);
+        if (!target) return prev;
+        const nextActive = !target.isActive;
+        return {
+          ...prev,
+          kmRequirements: prev.kmRequirements.map((r) =>
+            r.id === id ? { ...r, isActive: nextActive, updatedAt: nowIso } : r
+          ),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: nextActive
+              ? 'Aktifkan Persyaratan Dokumen KM'
+              : 'Nonaktifkan Persyaratan Dokumen KM',
+            targetRef: target.code,
+            detail: `${target.name} kini ${nextActive ? 'aktif' : 'nonaktif'}.`,
+          }),
+        };
+      });
+      showToast('Status persyaratan dokumen KM diperbarui.', 'info');
+    },
+    [appendAuditEntry, showToast]
+  );
+
+  const deleteKmRequirement = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.kmRequirements.find((r) => r.id === id);
+        if (!target) return prev;
+        return {
+          ...prev,
+          kmRequirements: prev.kmRequirements.filter((r) => r.id !== id),
+          auditLogs: appendAuditEntry(prev, {
+            category: 'Dokumen',
+            action: 'Hapus Template Persyaratan Dokumen',
+            targetRef: target.code,
+            detail: `Menghapus template persyaratan "${target.name}" dari Master Dokumen & KM.`,
+          }),
+        };
+      });
+      showToast('Template persyaratan dokumen dihapus.', 'info');
+    },
+    [appendAuditEntry, showToast]
+  );
+
   const buildFullBackupPayload = useCallback((): BackupPayload => {
     return {
       version: '1.1',
@@ -3219,6 +3682,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         documents: state.documents,
         pkptItems: state.pkptItems,
         ranwasItems: state.ranwasItems,
+        kmRequirements: state.kmRequirements,
+        kmDocuments: state.kmDocuments,
         masterOpd: state.masterOpd,
         masterPegawai: state.masterPegawai,
         masterJenisPengawasan: state.masterJenisPengawasan,
@@ -3329,12 +3794,21 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Array.isArray(rawData.ranwasItems) && rawData.ranwasItems.length > 0
           ? rawData.ranwasItems
           : state.ranwasItems;
+      const nextKmRequirements =
+        Array.isArray(rawData.kmRequirements) && rawData.kmRequirements.length > 0
+          ? rawData.kmRequirements
+          : state.kmRequirements;
+      const nextKmDocuments = Array.isArray(rawData.kmDocuments)
+        ? rawData.kmDocuments
+        : state.kmDocuments;
 
       const restored: PersistedState = {
         assignments: nextAssignments,
         documents: nextDocuments,
         pkptItems: nextPkptItems,
         ranwasItems: nextRanwasItems,
+        kmRequirements: nextKmRequirements,
+        kmDocuments: nextKmDocuments,
         masterOpd: nextMasterOpd,
         masterPegawai: nextMasterPegawai,
         masterJenisPengawasan: nextMasterJenis,
@@ -3371,6 +3845,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       state.masterPegawai,
       state.pkptItems,
       state.ranwasItems,
+      state.kmRequirements,
+      state.kmDocuments,
     ]
   );
 
@@ -3385,6 +3861,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       documents: INITIAL_DOCUMENTS,
       pkptItems: INITIAL_PKPT_PROGRAMS,
       ranwasItems: INITIAL_RANWAS_PLANS,
+      kmRequirements: INITIAL_KM_REQUIREMENTS,
+      kmDocuments: buildInitialKmDocuments(INITIAL_ASSIGNMENTS, INITIAL_KM_REQUIREMENTS),
       masterOpd: INITIAL_MASTER_OPD,
       masterPegawai: INITIAL_MASTER_PEGAWAI,
       masterJenisPengawasan: INITIAL_MASTER_JENIS_PENGAWASAN,
@@ -3427,6 +3905,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...prev,
             assignments: [],
             documents: [],
+            kmDocuments: [],
             notifications: [],
             auditLogs: [resetLog],
           };
@@ -3467,6 +3946,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...prev,
           assignments: nextAssignments,
           documents: nextDocuments,
+          kmDocuments: prev.kmDocuments.filter((d) => !removedIds.has(d.assignmentId)),
           notifications: nextNotifications,
           auditLogs: [resetLog, ...prev.auditLogs],
         };
@@ -3619,6 +4099,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const comparableItems =
               sectionId === 'docTemplates'
                 ? sanitizeDocTemplatesForCloud(items as DocumentTemplateConfig[])
+                : sectionId === 'kmRequirements'
+                ? sanitizeKmRequirementsForCloud(items as KmDocumentRequirement[])
                 : stripUndefined(items);
             const hash = JSON.stringify(comparableItems);
             if (!forceAll && meta.sectionHashes.get(sectionId) === hash && meta.existingSections.has(sectionId)) {
@@ -3677,7 +4159,19 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
               dataUrl: tpl.customFileDataUrl,
               fileName: tpl.customFileName,
             })),
+            ...snapshot.kmRequirements.map((req) => ({
+              key: getKmTemplateAssetKey(req.id),
+              dataUrl: req.sampleTemplateDataUrl,
+              fileName: req.sampleTemplateFileName,
+            })),
           ];
+
+          const activeAssetKeys = new Set(desiredAssets.map((a) => a.key));
+          meta.assetHashes.forEach((oldFp, key) => {
+            if (oldFp && key.startsWith('kmtpl_') && !activeAssetKeys.has(key)) {
+              desiredAssets.push({ key, dataUrl: undefined, fileName: undefined });
+            }
+          });
 
           for (const asset of desiredAssets) {
             const fp = computeAssetFingerprint(asset.dataUrl);
@@ -3878,6 +4372,27 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
           });
 
+          const localKmReqMap = new Map(local.kmRequirements.map((r) => [r.id, r]));
+          const baseKmRequirements =
+            Array.isArray(remote.kmRequirements) && remote.kmRequirements.length > 0
+              ? remote.kmRequirements
+              : local.kmRequirements;
+          const nextKmRequirements = baseKmRequirements.map((req) => {
+            const key = getKmTemplateAssetKey(req.id);
+            const localMatch = localKmReqMap.get(req.id);
+            const resolvedDataUrl = remote.assets.has(key)
+              ? remote.assets.get(key)
+              : req.sampleTemplateDataUrl
+              ? req.sampleTemplateDataUrl
+              : remote.kmRequirements && !req.sampleTemplateFileName
+              ? undefined
+              : localMatch?.sampleTemplateDataUrl;
+            return {
+              ...req,
+              sampleTemplateDataUrl: resolvedDataUrl,
+            };
+          });
+
           const nextState: PersistedState = {
             assignments:
               Array.isArray(remote.assignments) && remote.assignments.length > 0
@@ -3892,6 +4407,10 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
               Array.isArray(remote.ranwasItems) && remote.ranwasItems.length > 0
                 ? remote.ranwasItems
                 : local.ranwasItems,
+            kmRequirements: nextKmRequirements,
+            kmDocuments: Array.isArray(remote.kmDocuments)
+              ? remote.kmDocuments
+              : local.kmDocuments,
             masterOpd: nextOpd,
             masterPegawai: nextPegawai,
             masterJenisPengawasan:
@@ -3927,6 +4446,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 const comparable =
                   sectionId === 'docTemplates'
                     ? sanitizeDocTemplatesForCloud(rawItems as DocumentTemplateConfig[])
+                    : sectionId === 'kmRequirements'
+                    ? sanitizeKmRequirementsForCloud(rawItems as KmDocumentRequirement[])
                     : stripUndefined(rawItems);
                 meta.sectionHashes.set(sectionId, JSON.stringify(comparable));
               }
@@ -3954,6 +4475,11 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
             nextDocTemplates.some(
               (tpl) =>
                 Boolean(tpl.customFileDataUrl) && !remote.assets.has(getTemplateAssetKey(tpl.index))
+            ) ||
+            nextKmRequirements.some(
+              (req) =>
+                Boolean(req.sampleTemplateDataUrl) &&
+                !remote.assets.has(getKmTemplateAssetKey(req.id))
             );
 
           meta.applyingRemote = true;
@@ -3984,6 +4510,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ? sanitizeSettingsForCloud(payload as unknown as AppSettings)
                 : sectionId === 'docTemplates' && Array.isArray(payload)
                 ? sanitizeDocTemplatesForCloud(payload as DocumentTemplateConfig[])
+                : sectionId === 'kmRequirements' && Array.isArray(payload)
+                ? sanitizeKmRequirementsForCloud(payload as KmDocumentRequirement[])
                 : stripUndefined(payload);
             const incomingHash = JSON.stringify(comparablePayload);
             if (currentMeta.sectionHashes.get(sectionId) === incomingHash) return;
@@ -4074,6 +4602,24 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     docTemplates: merged,
                   };
                 }
+                if (sectionId === 'kmRequirements') {
+                  const prevMap = new Map(prev.kmRequirements.map((r) => [r.id, r]));
+                  const merged = (payload as KmDocumentRequirement[]).map((req) => {
+                    const prevReq = prevMap.get(req.id);
+                    return {
+                      ...req,
+                      sampleTemplateDataUrl: req.sampleTemplateDataUrl
+                        ? req.sampleTemplateDataUrl
+                        : !req.sampleTemplateFileName
+                        ? undefined
+                        : prevReq?.sampleTemplateDataUrl,
+                    };
+                  });
+                  return {
+                    ...prev,
+                    kmRequirements: merged,
+                  };
+                }
                 return {
                   ...prev,
                   [sectionId as ListSectionId]: payload,
@@ -4161,6 +4707,17 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     : previouslySyncedKeys.has(key)
                     ? undefined
                     : tpl.customFileDataUrl,
+                };
+              }),
+              kmRequirements: prev.kmRequirements.map((req) => {
+                const key = getKmTemplateAssetKey(req.id);
+                return {
+                  ...req,
+                  sampleTemplateDataUrl: assets.has(key)
+                    ? assets.get(key)
+                    : previouslySyncedKeys.has(key)
+                    ? undefined
+                    : req.sampleTemplateDataUrl,
                 };
               }),
             }));
@@ -4356,11 +4913,18 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setDriveLoading(true);
       try {
+        const tpl = state.docTemplates.find((t) => t.index === doc.docTypeIndex);
         const blob = await generateAndDownloadDocx(
           assignment,
           doc.docTypeName,
           doc.fileName,
-          state.settings
+          state.settings,
+          tpl,
+          {
+            masterPegawai: state.masterPegawai,
+            masterPenanggungJawab: state.masterPenanggungJawab,
+            reviewMode: assignment.modeReviewSheet,
+          }
         );
         const folder = await findOrCreateFolder(
           token,
@@ -4389,7 +4953,15 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDriveLoading(false);
       }
     },
-    [handleDriveAuthExpired, showToast, state.assignments, state.settings]
+    [
+      handleDriveAuthExpired,
+      showToast,
+      state.assignments,
+      state.docTemplates,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
+      state.settings,
+    ]
   );
 
   const backupAllDataToDrive = useCallback(async (): Promise<boolean> => {
@@ -4500,6 +5072,16 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateRanwasItem,
     deleteRanwasItem,
     convertRanwasToAssignment,
+    kmRequirements: state.kmRequirements,
+    kmDocuments: state.kmDocuments,
+    uploadKmDocument,
+    submitKmReview,
+    approveKmDocument,
+    finalizeKmDocument,
+    createKmRequirement,
+    updateKmRequirement,
+    toggleKmRequirementActive,
+    deleteKmRequirement,
     masterOpd: state.masterOpd,
     masterPegawai: state.masterPegawai,
     masterJenisPengawasan: state.masterJenisPengawasan,

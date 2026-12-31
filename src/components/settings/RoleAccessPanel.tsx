@@ -121,7 +121,14 @@ export const RoleAccessPanel: React.FC = () => {
   }, [masterPegawai]);
 
   const permissionGroups = useMemo(() => {
-    const groups: ('Penugasan' | 'Persetujuan' | 'Dokumen & Monitoring' | 'Administrasi')[] = [
+    const groups: (
+      | 'Ringkasan & Perencanaan'
+      | 'Penugasan'
+      | 'Persetujuan'
+      | 'Dokumen & Monitoring'
+      | 'Administrasi'
+    )[] = [
+      'Ringkasan & Perencanaan',
       'Penugasan',
       'Persetujuan',
       'Dokumen & Monitoring',
@@ -242,6 +249,8 @@ export const RoleAccessPanel: React.FC = () => {
     if (!canManage) return;
     // Halaman Master Data & Pengaturan mutlak khusus akun Admin
     if (perm === 'manage_master' || perm === 'manage_settings') return;
+    // Admin selalu memiliki akses Dashboard agar tidak terkunci keluar
+    if (perm === 'view_dashboard' && targetRole === 'Admin') return;
     const current = rolePermissions[targetRole] || [];
     const next = current.includes(perm)
       ? current.filter((p) => p !== perm)
@@ -403,10 +412,14 @@ export const RoleAccessPanel: React.FC = () => {
                       {USER_ROLE_OPTIONS.map((meta) => {
                         const isAdminOnlyPerm =
                           perm.key === 'manage_master' || perm.key === 'manage_settings';
+                        const isAdminDashboardLock =
+                          perm.key === 'view_dashboard' && meta.role === 'Admin';
                         const checked = isAdminOnlyPerm
                           ? meta.role === 'Admin'
+                          : isAdminDashboardLock
+                          ? true
                           : (rolePermissions[meta.role] || []).includes(perm.key);
-                        const locked = isAdminOnlyPerm;
+                        const locked = isAdminOnlyPerm || isAdminDashboardLock;
                         return (
                           <td key={meta.role} className="px-3 py-2.5 text-center">
                             <button

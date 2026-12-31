@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -63,6 +63,11 @@ export const GeneratorDokumenPage: React.FC = () => {
   const [reviewMode, setReviewMode] = useState<'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'>(
     activeAssignment?.modeReviewSheet || 'Satu Halaman per OPD'
   );
+  useEffect(() => {
+    if (activeAssignment?.modeReviewSheet) {
+      setReviewMode(activeAssignment.modeReviewSheet);
+    }
+  }, [activeAssignment?.id, activeAssignment?.modeReviewSheet]);
   const [busyIndex, setBusyIndex] = useState<number | 'all' | null>(null);
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
 
@@ -95,7 +100,7 @@ export const GeneratorDokumenPage: React.FC = () => {
   const handleGenerateOne = async (idx: number, name: string) => {
     if (!activeAssignment) return;
     setBusyIndex(idx);
-    await generateDocument(activeAssignment.id, idx, true);
+    await generateDocument(activeAssignment.id, idx, true, reviewMode);
     setBusyIndex(null);
     setAlertMsg(
       `${name} berhasil digenerate dalam format .docx untuk ${activeAssignment.nomorRegister} dan diunduh ke perangkat Anda.`
@@ -105,7 +110,7 @@ export const GeneratorDokumenPage: React.FC = () => {
   const handleGenerateAll = async () => {
     if (!activeAssignment) return;
     setBusyIndex('all');
-    const count = await generateAllDocuments(activeAssignment.id);
+    const count = await generateAllDocuments(activeAssignment.id, reviewMode);
     setBusyIndex(null);
     setAlertMsg(
       `Seluruh ${count} Dokumen DOCX berhasil digenerate untuk ${activeAssignment.nomorRegister} dan tercatat pada arsip digital.`
@@ -252,8 +257,26 @@ export const GeneratorDokumenPage: React.FC = () => {
                 <h2 className="font-title text-title-md text-on-surface">
                   {tpl.index}. {tpl.name}
                 </h2>
-                <p className="font-body text-body-sm text-on-surface-variant mt-0.5 tabular-nums">
-                  {subtitleText}
+                <p className="font-body text-body-sm text-on-surface-variant mt-0.5 tabular-nums flex items-center gap-1.5">
+                  {tpl.index === 5 && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-500/70 shrink-0"
+                      title="Header Review Sheet Kuning"
+                    />
+                  )}
+                  {tpl.index === 6 && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full bg-slate-200 border border-slate-400 shrink-0"
+                      title="Header Review Sheet Putih/Abu"
+                    />
+                  )}
+                  {tpl.index === 7 && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full bg-green-600 border border-green-700/70 shrink-0"
+                      title="Header Review Sheet Hijau"
+                    />
+                  )}
+                  <span>{subtitleText}</span>
                 </p>
               </div>
 

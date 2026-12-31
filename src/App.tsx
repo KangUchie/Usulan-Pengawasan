@@ -7,6 +7,7 @@ import { AssignmentDetailModal } from './components/AssignmentDetailModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { PkptPage } from './pages/PkptPage';
 import { RanwasPage } from './pages/RanwasPage';
+import { KendaliMutuPage } from './pages/KendaliMutuPage';
 import { DaftarPenugasanPage } from './pages/DaftarPenugasanPage';
 import { UsulanPenugasanPage } from './pages/UsulanPenugasanPage';
 import { VerifikasiPage } from './pages/VerifikasiPage';
@@ -16,6 +17,7 @@ import { NomorSpPage } from './pages/NomorSpPage';
 import { MonitoringPage } from './pages/MonitoringPage';
 import { ArsipDigitalPage } from './pages/ArsipDigitalPage';
 import { MasterDataPage } from './pages/MasterDataPage';
+import { MasterDokumenPage } from './pages/MasterDokumenPage';
 import { PengaturanPage } from './pages/PengaturanPage';
 import { LoginLandingPage } from './pages/LoginLandingPage';
 import { AssignmentRecord } from './types';
@@ -101,6 +103,8 @@ const WorkspaceShell: React.FC = () => {
         return <PkptPage />;
       case 'ranwas':
         return <RanwasPage />;
+      case 'kendali-mutu':
+        return <KendaliMutuPage />;
       case 'usulan':
         return <UsulanPenugasanPage />;
       case 'daftar':
@@ -121,6 +125,8 @@ const WorkspaceShell: React.FC = () => {
         return <ArsipDigitalPage />;
       case 'master':
         return <MasterDataPage />;
+      case 'master-dokumen':
+        return <MasterDokumenPage />;
       case 'pengaturan':
         return <PengaturanPage />;
       default:

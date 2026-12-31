@@ -87,6 +87,18 @@ const WORKFLOW_STEPS = [
   },
 ];
 
+const SUPERVISION_FLOW_STEPS: { label: string; isFinal?: boolean }[] = [
+  { label: 'PROGRAM PKPT' },
+  { label: 'RENCANA OBJEK' },
+  { label: 'PENUGASAN (SPT)' },
+  { label: 'KKA & PENGUJIAN' },
+  { label: 'BUKTI AUDIT' },
+  { label: 'TEMUAN' },
+  { label: 'REKOMENDASI' },
+  { label: 'TINDAK LANJUT' },
+  { label: 'LHP FINAL', isFinal: true },
+];
+
 function getRoleDisplayLabel(role: UserRole): string {
   return role === 'Anggota' ? 'Anggota Tim' : role;
 }
@@ -621,6 +633,33 @@ export const LoginLandingPage: React.FC = () => {
               <h2 className="font-headline text-[24px] lg:text-[28px] font-bold tracking-tight text-on-surface text-balance">
                 Dari usulan penugasan hingga arsip digital dalam satu rangkaian kerja
               </h2>
+            </div>
+
+            <div
+              role="region"
+              aria-label="Alur Pengawasan dari Program PKPT hingga LHP Final"
+              className="rounded-xl bg-[#0B1220] border border-white/10 p-4 lg:p-5 overflow-x-auto shadow-sm"
+            >
+              <ol className="flex items-center justify-between gap-2 min-w-max">
+                {SUPERVISION_FLOW_STEPS.map((item, idx) => (
+                  <React.Fragment key={item.label}>
+                    <li
+                      className={`px-3.5 py-2.5 rounded-lg border font-mono text-[12px] tracking-wider whitespace-nowrap select-none transition-colors ${
+                        item.isFinal
+                          ? 'bg-[#0D6EFD] border-[#3B82F6] text-white font-bold shadow-[0_0_20px_rgba(13,110,253,0.35)]'
+                          : 'bg-[#1D283A] border-[#334155] text-[#E2E8F0] font-medium'
+                      }`}
+                    >
+                      {item.label}
+                    </li>
+                    {idx < SUPERVISION_FLOW_STEPS.length - 1 && (
+                      <li aria-hidden="true" className="text-slate-300/80 shrink-0 px-0.5">
+                        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </li>
+                    )}
+                  </React.Fragment>
+                ))}
+              </ol>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

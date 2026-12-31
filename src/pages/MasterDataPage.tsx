@@ -11,7 +11,6 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
-  FileText,
   Pencil,
   Plus,
   RotateCcw,
@@ -27,7 +26,6 @@ import { useApipStore } from '../store/useApipStore';
 import { PenanggungJawabPanel } from '../components/master/PenanggungJawabPanel';
 import { JabatanPanel } from '../components/master/JabatanPanel';
 import { PangkatPanel } from '../components/master/PangkatPanel';
-import { DocumentTemplatePanel } from '../components/settings/DocumentTemplatePanel';
 import {
   AUDITI_CATEGORIES,
   AuditiCategory,
@@ -136,7 +134,6 @@ export const MasterDataPage: React.FC = () => {
     masterPenanggungJawab,
     masterJabatan,
     masterPangkat,
-    docTemplates,
     addMasterOpd,
     updateMasterOpd,
     importMasterOpd,
@@ -156,7 +153,7 @@ export const MasterDataPage: React.FC = () => {
     showToast,
   } = useApipStore();
 
-  const [tab, setTab] = useState<'opd' | 'pegawai' | 'jenis' | 'pj' | 'jabatan' | 'pangkat' | 'template'>('opd');
+  const [tab, setTab] = useState<'opd' | 'pegawai' | 'jenis' | 'pj' | 'jabatan' | 'pangkat'>('opd');
   const [searchQuery, setSearchQuery] = useState('');
 
   const jabatanKelompokByName = useMemo(() => {
@@ -931,25 +928,9 @@ export const MasterDataPage: React.FC = () => {
             <Award className="w-4 h-4" />
             <span>Pangkat ({masterPangkat.length})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('template');
-              setSearchQuery('');
-              setIrbanFilter('ALL');
-            }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md font-label text-label-lg transition-colors ${
-              tab === 'template'
-                ? 'bg-primary text-on-primary shadow-sm'
-                : 'text-on-surface-variant hover:bg-hover-tint'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Template Dokumen ({docTemplates.length})</span>
-          </button>
         </div>
 
-        {tab !== 'pj' && tab !== 'jabatan' && tab !== 'pangkat' && tab !== 'template' && (
+        {tab !== 'pj' && tab !== 'jabatan' && tab !== 'pangkat' && (
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -2378,8 +2359,6 @@ export const MasterDataPage: React.FC = () => {
         <JabatanPanel />
       ) : tab === 'pangkat' ? (
         <PangkatPanel />
-      ) : tab === 'template' ? (
-        <DocumentTemplatePanel />
       ) : (
         <section className="bg-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
           <form

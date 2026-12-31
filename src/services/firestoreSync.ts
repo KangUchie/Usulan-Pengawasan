@@ -27,6 +27,8 @@ import {
   PkptProgram,
   RanwasPlan,
   RolePermissionMap,
+  KmAssignmentDocument,
+  KmDocumentRequirement,
   SystemAuditLog,
   UserProfile,
 } from '../types';
@@ -37,6 +39,8 @@ export const LIST_SECTION_IDS = [
   'documents',
   'pkptItems',
   'ranwasItems',
+  'kmRequirements',
+  'kmDocuments',
   'masterPegawai',
   'masterJenisPengawasan',
   'masterPenanggungJawab',
@@ -62,10 +66,17 @@ export const LOGO_ASSET_KEY = 'logo_aplikasi';
 
 const MAX_SECTIONS_QUERY = 20;
 const MAX_OPD_CHUNKS_QUERY = 50;
-const MAX_ASSET_CHUNKS_QUERY = 150;
+const MAX_ASSET_CHUNKS_QUERY = 400;
 
 export function getTemplateAssetKey(index: number): string {
   return `tpl_${index}`;
+}
+
+export function getKmTemplateAssetKey(reqId: string): string {
+  const safe = String(reqId || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 58);
+  return `kmtpl_${safe || 'item'}`;
 }
 
 /**
@@ -100,6 +111,8 @@ export interface CloudWorkspaceData {
   documents?: GeneratedDocument[];
   pkptItems?: PkptProgram[];
   ranwasItems?: RanwasPlan[];
+  kmRequirements?: KmDocumentRequirement[];
+  kmDocuments?: KmAssignmentDocument[];
   masterOpd?: MasterOpd[];
   masterPegawai?: MasterPegawai[];
   masterJenisPengawasan?: MasterJenisPengawasan[];
@@ -155,6 +168,20 @@ export function sanitizeDocTemplatesForCloud(
   return templates.map((tpl) => {
     const copy = stripUndefined({ ...tpl }) as Record<string, unknown>;
     delete copy.customFileDataUrl;
+    return copy;
+  });
+}
+
+/**
+ * Menyimpan hanya metadata persyaratan & contoh template di dokumen `kmRequirements`.
+ * Isi binary base64 contoh file template disinkronkan lewat subkoleksi `assetChunks`.
+ */
+export function sanitizeKmRequirementsForCloud(
+  items: KmDocumentRequirement[]
+): Record<string, unknown>[] {
+  return items.map((req) => {
+    const copy = stripUndefined({ ...req }) as Record<string, unknown>;
+    delete copy.sampleTemplateDataUrl;
     return copy;
   });
 }
@@ -650,6 +677,8 @@ export async function saveListSection(
   const cleanItems =
     sectionId === 'docTemplates'
       ? sanitizeDocTemplatesForCloud(items as DocumentTemplateConfig[])
+      : sectionId === 'kmRequirements'
+      ? sanitizeKmRequirementsForCloud(items as KmDocumentRequirement[])
       : stripUndefined(items.slice(0, 5000));
   const updatePayload = {
     items: cleanItems,

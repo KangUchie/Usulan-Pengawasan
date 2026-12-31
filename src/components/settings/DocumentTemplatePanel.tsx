@@ -28,7 +28,15 @@ import { requestAiDocDraft } from '../../utils/aiDraftClient';
 
 const MAX_REF_DOCX_BYTES = 1024 * 1024; // 1 MB untuk menjaga kapasitas penyimpanan lokal
 
-export const DocumentTemplatePanel: React.FC = () => {
+interface DocumentTemplatePanelProps {
+  title?: string;
+  subtitle?: React.ReactNode;
+}
+
+export const DocumentTemplatePanel: React.FC<DocumentTemplatePanelProps> = ({
+  title = 'TEMPLATE DOKUMEN GENERATOR',
+  subtitle,
+}) => {
   const {
     docTemplates,
     updateDocTemplate,
@@ -37,6 +45,7 @@ export const DocumentTemplatePanel: React.FC = () => {
     setActiveRoute,
     assignments,
     ranwasItems,
+    masterPegawai,
     masterPenanggungJawab,
     settings,
     tahunAnggaran,
@@ -275,7 +284,12 @@ export const DocumentTemplatePanel: React.FC = () => {
         tpl.name,
         `Contoh_Template_${safeSlug}_${tpl.templateVersion}.docx`,
         settings,
-        tpl
+        tpl,
+        {
+          masterPegawai,
+          masterPenanggungJawab,
+          reviewMode: sampleAssignment.modeReviewSheet,
+        }
       );
       showToast(`Contoh .docx untuk ${tpl.name} berhasil diunduh.`, 'success');
     } catch {
@@ -303,13 +317,18 @@ export const DocumentTemplatePanel: React.FC = () => {
             </div>
             <div>
               <h2 className="font-headline text-headline-md text-on-surface">
-                TEMPLATE DOKUMEN GENERATOR
+                {title}
               </h2>
               <p className="font-body text-body-sm text-on-surface-variant">
-                Kelola ke-{docTemplates.length} format dokumen resmi. Template{' '}
-                <strong>Dokumen PIA</strong> dan <strong>Dokumen DPP</strong> telah disesuaikan
-                dengan format Nota Dinas, Laporan Hasil Telaah PIA, dan Desain Penugasan Pengawasan
-                (A–G) Kabupaten Sumedang serta mendukung penyusunan isi materi berbantuan AI.
+                {subtitle ?? (
+                  <>
+                    Kelola ke-{docTemplates.length} format dokumen resmi Inspektorat Daerah Kabupaten
+                    Sumedang. Template #1–#8 mengikuti format <strong>KMA 04</strong>,{' '}
+                    <strong>SP UPG/BSrE</strong>, <strong>SPPD 10 Poin &amp; Visum I–VII</strong>,{' '}
+                    <strong>Review Sheet (Kuning/Putih/Hijau)</strong>, dan <strong>SPTJMB</strong>;
+                    sedangkan <strong>PIA &amp; DPP</strong> mendukung bantuan AI.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -392,6 +411,33 @@ export const DocumentTemplatePanel: React.FC = () => {
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-on-surface-variant font-body">
                     <span className="font-mono text-primary">{tpl.templateVersion}</span>
+                    {tpl.index === 5 && (
+                      <>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-500/70 shrink-0" />
+                          <span>Kuning</span>
+                        </span>
+                      </>
+                    )}
+                    {tpl.index === 6 && (
+                      <>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-slate-200 border border-slate-400 shrink-0" />
+                          <span>Putih</span>
+                        </span>
+                      </>
+                    )}
+                    {tpl.index === 7 && (
+                      <>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-green-600 border border-green-700/70 shrink-0" />
+                          <span>Hijau</span>
+                        </span>
+                      </>
+                    )}
                     {hasAiSections && (
                       <>
                         <span>·</span>
