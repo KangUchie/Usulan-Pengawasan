@@ -12,6 +12,7 @@ import { useApipStore } from '../store/useApipStore';
 import { AssignmentRecord, VerificationChecklist } from '../types';
 import { formatDateId, formatPeriodId } from '../utils/dateUtils';
 import { StatusBadge } from '../components/StatusBadge';
+import { filterListByIrban } from '../utils/irbanFilter';
 
 interface VerifikasiPageProps {
   onInspect: (assignment: AssignmentRecord) => void;
@@ -45,21 +46,26 @@ const CHECKLIST_ITEMS: Array<{
 ];
 
 export const VerifikasiPage: React.FC<VerifikasiPageProps> = ({ onInspect }) => {
-  const { assignments, verifyAssignment } = useApipStore();
+  const { activeUser, assignments, verifyAssignment } = useApipStore();
+
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
 
   const queue = useMemo(
-    () => assignments.filter((a) => a.status === 'Verifikasi' || a.status === 'Diajukan'),
-    [assignments]
+    () => scopedAssignments.filter((a) => a.status === 'Verifikasi' || a.status === 'Diajukan'),
+    [scopedAssignments]
   );
 
   const returnedCount = useMemo(
-    () => assignments.filter((a) => a.status === 'Dikembalikan').length,
-    [assignments]
+    () => scopedAssignments.filter((a) => a.status === 'Dikembalikan').length,
+    [scopedAssignments]
   );
 
   const verifiedCount = useMemo(
     () =>
-      assignments.filter((a) =>
+      scopedAssignments.filter((a) =>
         [
           'Menunggu Persetujuan Irban',
           'Menunggu Persetujuan',
@@ -68,7 +74,7 @@ export const VerifikasiPage: React.FC<VerifikasiPageProps> = ({ onInspect }) => 
           'Selesai',
         ].includes(a.status)
       ).length,
-    [assignments]
+    [scopedAssignments]
   );
 
   const [selectedId, setSelectedId] = useState<string | null>(queue[0]?.id || null);

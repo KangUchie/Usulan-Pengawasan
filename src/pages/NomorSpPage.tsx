@@ -3,9 +3,11 @@ import { FileText, Hash, Stamp } from 'lucide-react';
 import { useApipStore } from '../store/useApipStore';
 import { formatDateId, formatSpNumber } from '../utils/dateUtils';
 import { StatusBadge } from '../components/StatusBadge';
+import { filterListByIrban } from '../utils/irbanFilter';
 
 export const NomorSpPage: React.FC = () => {
   const {
+    activeUser,
     assignments,
     settings,
     tahunAnggaran,
@@ -13,14 +15,19 @@ export const NomorSpPage: React.FC = () => {
     openAssignmentInGenerator,
   } = useApipStore();
 
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
+
   const readyQueue = useMemo(
-    () => assignments.filter((a) => a.status === 'Disetujui'),
-    [assignments]
+    () => scopedAssignments.filter((a) => a.status === 'Disetujui'),
+    [scopedAssignments]
   );
 
   const issuedList = useMemo(
-    () => assignments.filter((a) => Boolean(a.nomorSp)),
-    [assignments]
+    () => scopedAssignments.filter((a) => Boolean(a.nomorSp)),
+    [scopedAssignments]
   );
 
   const nextAutoSp = formatSpNumber(

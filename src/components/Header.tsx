@@ -17,6 +17,7 @@ import { AssignmentRecord, NavRoute } from '../types';
 import { formatDateId } from '../utils/dateUtils';
 import { getSpAlerts } from '../utils/spDeadline';
 import { SpDeadlineBadge } from './SpDeadlineBadge';
+import { filterListByIrban } from '../utils/irbanFilter';
 
 const DISMISSED_SP_ALERTS_KEY = 'apip_dismissed_sp_alerts_v1';
 
@@ -87,7 +88,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, onInspect }) =
     }
   });
 
-  const spAlerts = useMemo(() => getSpAlerts(assignments), [assignments]);
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
+  const spAlerts = useMemo(() => getSpAlerts(scopedAssignments), [scopedAssignments]);
   const unreadSpAlerts = useMemo(
     () => spAlerts.filter((item) => !dismissedAlertKeys.includes(item.info.alertKey)),
     [dismissedAlertKeys, spAlerts]

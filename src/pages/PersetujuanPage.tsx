@@ -4,6 +4,7 @@ import { useApipStore } from '../store/useApipStore';
 import { AssignmentRecord } from '../types';
 import { formatDateId, formatPeriodId, formatRupiah } from '../utils/dateUtils';
 import { StatusBadge } from '../components/StatusBadge';
+import { filterListByIrban } from '../utils/irbanFilter';
 
 interface PersetujuanPageProps {
   mode: 'irban' | 'inspektur';
@@ -11,14 +12,19 @@ interface PersetujuanPageProps {
 }
 
 export const PersetujuanPage: React.FC<PersetujuanPageProps> = ({ mode, onInspect }) => {
-  const { assignments, approveIrban, approveInspektur } = useApipStore();
+  const { activeUser, assignments, approveIrban, approveInspektur } = useApipStore();
+
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
 
   const targetStatus =
     mode === 'irban' ? 'Menunggu Persetujuan Irban' : 'Menunggu Persetujuan';
 
   const queue = useMemo(
-    () => assignments.filter((a) => a.status === targetStatus),
-    [assignments, targetStatus]
+    () => scopedAssignments.filter((a) => a.status === targetStatus),
+    [scopedAssignments, targetStatus]
   );
 
   const [selectedId, setSelectedId] = useState<string | null>(queue[0]?.id || null);
@@ -79,7 +85,7 @@ export const PersetujuanPage: React.FC<PersetujuanPageProps> = ({ mode, onInspec
             </div>
             <div className="font-headline text-headline-lg text-on-surface tabular-nums">
               {
-                assignments.filter((a) =>
+                scopedAssignments.filter((a) =>
                   mode === 'irban'
                     ? ['Menunggu Persetujuan', 'Disetujui', 'Diterbitkan', 'Selesai'].includes(
                         a.status
@@ -100,7 +106,7 @@ export const PersetujuanPage: React.FC<PersetujuanPageProps> = ({ mode, onInspec
               Dikembalikan
             </div>
             <div className="font-headline text-headline-lg text-on-surface tabular-nums">
-              {assignments.filter((a) => a.status === 'Dikembalikan').length} Usulan
+              {scopedAssignments.filter((a) => a.status === 'Dikembalikan').length} Usulan
             </div>
           </div>
         </article>

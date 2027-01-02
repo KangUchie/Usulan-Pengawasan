@@ -1,26 +1,65 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Download,
   FilePlus2,
   FileText,
   Loader2,
   Paperclip,
+  Plus,
   Send,
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApipStore } from '../../store/useApipStore';
-import { RanwasPiaAttachment, RanwasPiaData, RanwasPlan } from '../../types';
+import {
+  AUDITI_CATEGORIES,
+  AuditiCategory,
+  IRBAN_OPTIONS,
+  IrbanCode,
+  OpdTarget,
+  RanwasPiaAttachment,
+  RanwasPiaData,
+  RanwasPlan,
+} from '../../types';
 import { formatRupiah } from '../../utils/dateUtils';
 import { exportRanwasDocx } from './planningTemplates';
 import { AiPiaFormSuggestion, requestAiDocDraft } from '../../utils/aiDraftClient';
+import { normalizeIrbanName } from '../../utils/irbanFilter';
 
 interface PiaTabProps {
   plan: RanwasPlan;
   onNextTab: () => void;
+}
+
+function buildInitialTargets(plan: RanwasPlan): OpdTarget[] {
+  if (plan.opdTargets && plan.opdTargets.length > 0) {
+    return plan.opdTargets.map((t, idx) => ({
+      id: t.id || `tgt-pia-${idx + 1}`,
+      kategoriEntitas: t.kategoriEntitas || plan.kategoriEntitas || 'OPD',
+      opdName: t.opdName || '',
+      auditiName: t.auditiName || '-',
+      tujuanSppd: t.tujuanSppd || `Kantor ${t.opdName || '-'}`,
+      alamat: t.alamat || '-',
+    }));
+  }
+  const names = (plan.opdNama || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (names.length === 0) return [];
+  return names.map((name, idx) => ({
+    id: `tgt-pia-${idx + 1}`,
+    kategoriEntitas: plan.kategoriEntitas || 'OPD',
+    opdName: name,
+    auditiName: idx === 0 ? plan.pimpinanAuditi || '-' : '-',
+    tujuanSppd: `Kantor ${name}`,
+    alamat: idx === 0 ? plan.alamatAuditi || '-' : '-',
+  }));
 }
 
 export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
@@ -28,23 +67,44 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
     activeUser,
     settings,
     docTemplates,
+    masterOpd,
     masterPenanggungJawab,
     updateRanwasItem,
     showToast,
   } = useApipStore();
 
+  const isAdmin = activeUser.role === 'Admin';
+  const lockedUserIrban = !isAdmin && activeUser.irban ? activeUser.irban : null;
+
   const [form, setForm] = useState<RanwasPiaData>(plan.pia);
+  const [selectedIrban, setSelectedIrban] = useState<IrbanCode>(
+    lockedUserIrban || plan.irban
+  );
+  const [targets, setTargets] = useState<OpdTarget[]>(() => buildInitialTargets(plan));
+  const [targetGroupFilter, setTargetGroupFilter] = useState<AuditiCategory | 'Semua'>('Semua');
+  const [selectedOpdId, setSelectedOpdId] = useState('');
+  const [customOpdName, setCustomOpdName] = useState('');
+  const [customAuditiName, setCustomAuditiName] = useState('');
+  const [customAlamat, setCustomAlamat] = useState('');
+
   const [attName, setAttName] = useState('');
   const [attNote, setAttNote] = useState('');
   const [reviewComment, setReviewComment] = useState(plan.pia.catatanReviuPia || '');
   const [exporting, setExporting] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<{
+    type: 'success' | 'danger';
+    message: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setForm(plan.pia);
+    setSelectedIrban(lockedUserIrban || plan.irban);
+    setTargets(buildInitialTargets(plan));
     setReviewComment(plan.pia.catatanReviuPia || '');
-  }, [plan.id, plan.pia]);
+    setAiFeedback(null);
+  }, [plan.id, plan.pia, plan.irban, plan.opdNama, plan.opdTargets, lockedUserIrban]);
 
   const canReviewPia =
     activeUser.role === 'Admin' ||
@@ -53,6 +113,21 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
     activeUser.role === 'Pengendali Teknis';
 
   const isLockedAfterSpt = plan.status === 'TERBIT_SPT';
+
+  const filteredMasterOpd = useMemo(() => {
+    const normSelected = normalizeIrbanName(selectedIrban);
+    return masterOpd
+      .filter((o) => {
+        if (targetGroupFilter !== 'Semua' && o.kategori !== targetGroupFilter) {
+          return false;
+        }
+        if (lockedUserIrban) {
+          return normalizeIrbanName(o.wilayahIrban) === normSelected;
+        }
+        return true;
+      })
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [masterOpd, targetGroupFilter, lockedUserIrban, selectedIrban]);
 
   const appendAudit = (aksi: string, detail: string) => [
     ...plan.auditTrail,
@@ -66,12 +141,101 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
     },
   ];
 
+  const buildTargetUpdates = (currentTargets: OpdTarget[]) => {
+    const cleanTargets: OpdTarget[] = currentTargets
+      .filter((t) => t.opdName.trim().length > 0)
+      .map((t, idx) => ({
+        id: t.id || `tgt-pia-${Date.now()}-${idx}`,
+        kategoriEntitas: t.kategoriEntitas || 'OPD',
+        opdName: t.opdName.trim(),
+        auditiName: (t.auditiName || '-').trim(),
+        tujuanSppd: (t.tujuanSppd || `Kantor ${t.opdName.trim()}`).trim(),
+        alamat: (t.alamat || '-').trim(),
+      }));
+    const joinedNames = cleanTargets.map((t) => t.opdName).join(', ');
+    return {
+      irban: selectedIrban,
+      kategoriEntitas: cleanTargets[0]?.kategoriEntitas || plan.kategoriEntitas || 'OPD',
+      opdNama: joinedNames || plan.opdNama,
+      opdTargets: cleanTargets,
+      pimpinanAuditi: cleanTargets[0]?.auditiName || plan.pimpinanAuditi || '-',
+      alamatAuditi: cleanTargets[0]?.alamat || plan.alamatAuditi || '-',
+      dpp: {
+        ...plan.dpp,
+        objekPengawasan: joinedNames || plan.dpp.objekPengawasan,
+        lokasi: cleanTargets[0]?.alamat || plan.dpp.lokasi,
+      },
+    };
+  };
+
+  const handleAddTargetFromMaster = () => {
+    const found = masterOpd.find((o) => o.id === selectedOpdId);
+    if (!found) {
+      showToast('Pilih objek sasaran dari daftar master terlebih dahulu.', 'danger');
+      return;
+    }
+    if (targets.some((t) => t.opdName.trim().toLowerCase() === found.nama.trim().toLowerCase())) {
+      showToast(`Objek "${found.nama}" sudah ada dalam daftar sasaran.`, 'info');
+      return;
+    }
+    const nextTargets: OpdTarget[] = [
+      ...targets,
+      {
+        id: `tgt-pia-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        kategoriEntitas: found.kategori,
+        opdName: found.nama,
+        auditiName: found.pimpinan || '-',
+        tujuanSppd: `Kantor ${found.nama}`,
+        alamat: found.alamat || '-',
+      },
+    ];
+    setTargets(nextTargets);
+    setSelectedOpdId('');
+  };
+
+  const handleAddCustomTarget = () => {
+    const name = customOpdName.trim();
+    if (!name) {
+      showToast('Masukkan nama objek sasaran.', 'danger');
+      return;
+    }
+    if (targets.some((t) => t.opdName.trim().toLowerCase() === name.toLowerCase())) {
+      showToast(`Objek "${name}" sudah ada dalam daftar sasaran.`, 'info');
+      return;
+    }
+    const nextTargets: OpdTarget[] = [
+      ...targets,
+      {
+        id: `tgt-pia-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        kategoriEntitas: targetGroupFilter === 'Semua' ? 'OPD' : targetGroupFilter,
+        opdName: name,
+        auditiName: customAuditiName.trim() || '-',
+        tujuanSppd: `Kantor ${name}`,
+        alamat: customAlamat.trim() || '-',
+      },
+    ];
+    setTargets(nextTargets);
+    setCustomOpdName('');
+    setCustomAuditiName('');
+    setCustomAlamat('');
+  };
+
+  const handleRemoveTarget = (targetId: string) => {
+    if (targets.length <= 1) {
+      showToast('Minimal harus terdapat 1 objek sasaran pengawasan.', 'danger');
+      return;
+    }
+    setTargets((prev) => prev.filter((t) => t.id !== targetId));
+  };
+
   const handleSaveDraft = () => {
     const nextStatusPia = form.dikecualikan ? 'Dikecualikan' : form.statusPia;
     const nextPlanStatus =
       form.dikecualikan && plan.status === 'DRAFT' ? 'PIA_DISETUJUI' : plan.status;
+    const targetUpdates = buildTargetUpdates(targets);
 
     updateRanwasItem(plan.id, {
+      ...targetUpdates,
       pia: {
         ...form,
         statusPia: nextStatusPia,
@@ -80,20 +244,27 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
       auditTrail: appendAudit(
         'Simpan Draft PIA',
         form.dikecualikan
-          ? `Menyimpan PIA dengan pengecualian: ${form.alasanPengecualian || '-'}`
-          : `Menyimpan substansi PIA (Skor Risiko ${form.skorRisiko}/100 - ${form.profilRisiko}).`
+          ? `Menyimpan PIA (${selectedIrban}, ${targetUpdates.opdTargets.length} objek) dengan pengecualian: ${form.alasanPengecualian || '-'}`
+          : `Menyimpan substansi PIA (${selectedIrban}, ${targetUpdates.opdTargets.length} objek, Skor Risiko ${form.skorRisiko}/100).`
       ),
     });
-    showToast('Dokumen PIA berhasil disimpan.', 'success');
+    showToast('Dokumen PIA dan daftar objek sasaran berhasil disimpan.', 'success');
   };
 
   const handleSubmitPia = () => {
+    if (targets.length === 0) {
+      showToast('Tambahkan minimal 1 objek sasaran pengawasan.', 'danger');
+      return;
+    }
+    const targetUpdates = buildTargetUpdates(targets);
+
     if (form.dikecualikan) {
       if (!form.alasanPengecualian.trim()) {
         showToast('Isi alasan pengecualian PIA terlebih dahulu.', 'danger');
         return;
       }
       updateRanwasItem(plan.id, {
+        ...targetUpdates,
         pia: { ...form, statusPia: 'Dikecualikan' },
         status: 'PIA_DISETUJUI',
         auditTrail: appendAudit(
@@ -112,11 +283,12 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
     }
 
     updateRanwasItem(plan.id, {
+      ...targetUpdates,
       pia: { ...form, statusPia: 'Diajukan' },
       status: 'PIA_DIAJUKAN',
       auditTrail: appendAudit(
         'Pengajuan PIA',
-        `Mengajukan PIA (Profil Risiko ${form.profilRisiko}, Skor ${form.skorRisiko}) untuk reviu pimpinan.`
+        `Mengajukan PIA (Profil Risiko ${form.profilRisiko}, Skor ${form.skorRisiko}, ${targetUpdates.opdTargets.length} objek) untuk reviu pimpinan.`
       ),
     });
     showToast('PIA berhasil diajukan untuk reviu Irban / Pengendali Teknis.', 'success');
@@ -129,7 +301,9 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
     }
 
     const nowIso = new Date().toISOString();
+    const targetUpdates = buildTargetUpdates(targets);
     updateRanwasItem(plan.id, {
+      ...targetUpdates,
       pia: {
         ...form,
         statusPia: decision === 'Setujui' ? 'Disetujui' : 'Revisi',
@@ -185,9 +359,10 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const sizeKb = file.size >= 1024 * 1024
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-      : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    const sizeKb =
+      file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
     const newAtt: RanwasPiaAttachment = {
       id: `att-${Date.now()}`,
       namaFile: file.name,
@@ -211,9 +386,10 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
   const handleExportDocx = async () => {
     setExporting(true);
     try {
+      const targetUpdates = buildTargetUpdates(targets);
       const piaTemplate = docTemplates.find((t) => t.index === 9);
       const fileName = await exportRanwasDocx(
-        { ...plan, pia: form },
+        { ...plan, ...targetUpdates, pia: form },
         'PIA',
         settings,
         masterPenanggungJawab,
@@ -229,14 +405,16 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
 
   const handleGenerateAi = async () => {
     setAiLoading(true);
+    setAiFeedback(null);
     try {
+      const joinedOpdNames = targets.map((t) => t.opdName).join(', ') || plan.opdNama;
       const result = await requestAiDocDraft({
         docType: 'PIA',
         judul: plan.judul,
-        opdNama: plan.opdNama,
+        opdNama: joinedOpdNames,
         jenisPenugasan: plan.jenisPenugasan,
         tahun: plan.tahun,
-        instruksiTambahan: `Profil risiko saat ini: ${form.profilRisiko} (Skor ${form.skorRisiko}/100).`,
+        instruksiTambahan: `Wilayah Pelaksana: ${selectedIrban}. Profil risiko saat ini: ${form.profilRisiko} (Skor ${form.skorRisiko}/100).`,
       });
       const sug = result.formSuggestion as AiPiaFormSuggestion | undefined;
       const nextForm: RanwasPiaData = {
@@ -250,19 +428,23 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
         aiDraftSections: result.sections,
       };
       setForm(nextForm);
+      const targetUpdates = buildTargetUpdates(targets);
       updateRanwasItem(plan.id, {
+        ...targetUpdates,
         pia: nextForm,
         auditTrail: appendAudit(
           'Generate Materi PIA dengan AI',
           `Menyusun ulang isi formulir dan ${result.sections.length} bagian Nota Dinas & LHT PIA berbantuan AI.`
         ),
       });
-      showToast('Materi PIA berhasil diisi dan disinkronkan dengan format resmi.', 'success');
+      const okMsg = 'Materi PIA berhasil diisi AI dan disinkronkan dengan format resmi.';
+      setAiFeedback({ type: 'success', message: okMsg });
+      showToast(okMsg, 'success');
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Gagal menghasilkan materi PIA dengan AI.',
-        'danger'
-      );
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal menghasilkan materi PIA dengan AI.';
+      setAiFeedback({ type: 'danger', message: errMsg });
+      showToast(errMsg, 'danger');
     } finally {
       setAiLoading(false);
     }
@@ -295,7 +477,7 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
             </span>
           </div>
           <p className="font-body text-body-sm text-on-surface-variant">
-            Identifikasi profil risiko awal, ruang lingkup, kriteria, dan kebutuhan sumber daya sebelum penyusunan DPP.
+            Identifikasi profil risiko awal, wilayah pelaksana, objek sasaran, ruang lingkup, dan kriteria sebelum penyusunan DPP.
           </p>
         </div>
 
@@ -305,14 +487,14 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
               type="button"
               onClick={handleGenerateAi}
               disabled={aiLoading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-primary/40 bg-primary-container/30 hover:bg-primary-container/50 font-label text-label-sm text-primary whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-primary/40 bg-primary-container/35 hover:bg-primary-container/55 font-label text-label-sm text-primary whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {aiLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden={true} />
               ) : (
                 <Sparkles className="w-4 h-4" aria-hidden={true} />
               )}
-              {aiLoading ? 'Menyusun AI...' : 'Bantu Isi AI'}
+              {aiLoading ? 'Menyusun AI...' : 'Isi AI'}
             </button>
           )}
           <button
@@ -345,6 +527,186 @@ export const PiaTab: React.FC<PiaTabProps> = ({ plan, onNextTab }) => {
             </>
           )}
         </div>
+      </div>
+
+      {aiFeedback && (
+        <div
+          className={`rounded-xl border px-4 py-3 flex items-start justify-between gap-3 ${
+            aiFeedback.type === 'success'
+              ? 'bg-success-container/35 border-success/40 text-on-surface'
+              : 'bg-danger-container/35 border-danger/40 text-on-surface'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {aiFeedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" aria-hidden={true} />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" aria-hidden={true} />
+            )}
+            <p className="font-body text-body-sm">{aiFeedback.message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAiFeedback(null)}
+            aria-label="Tutup pemberitahuan AI"
+            className="p-1 rounded hover:bg-hover-tint text-on-surface-variant"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Wilayah Pelaksana & Multi Objek Sasaran */}
+      <div className="bg-surface border border-outline rounded-xl p-5 shadow-sm space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label className="block font-label text-label-sm text-on-surface mb-1">
+              Wilayah Pelaksana (Irban)
+            </label>
+            <select
+              disabled={isLockedAfterSpt || !isAdmin}
+              value={selectedIrban}
+              onChange={(e) => setSelectedIrban(e.target.value as IrbanCode)}
+              className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface disabled:opacity-75 disabled:bg-surface-variant/40"
+            >
+              {IRBAN_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+            {!isAdmin && (
+              <p className="mt-1 font-body text-body-xs text-on-surface-variant">
+                Otomatis mengikuti wilayah akun aktif ({selectedIrban}).
+              </p>
+            )}
+          </div>
+
+          <div className="md:col-span-2">
+            <div className="flex items-center gap-2 mb-1">
+              <Building2 className="w-4 h-4 text-primary" aria-hidden={true} />
+              <span className="font-label text-label-sm text-on-surface">
+                Objek Sasaran Pengawasan ({targets.length} Objek)
+              </span>
+            </div>
+            <p className="font-body text-body-xs text-on-surface-variant">
+              Anda dapat menambahkan lebih dari satu objek sasaran (OPD, Sekolah, Desa, BUMD, atau entitas lain) untuk satu penugasan PIA.
+            </p>
+          </div>
+        </div>
+
+        {/* Group Filter Chips */}
+        {!isLockedAfterSpt && (
+          <div className="space-y-3 border-t border-outline/70 pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-label text-label-xs text-on-surface-variant mr-1">
+                Kelompok Objek:
+              </span>
+              {(['Semua', ...AUDITI_CATEGORIES] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setTargetGroupFilter(cat)}
+                  className={`px-2.5 py-1 rounded-lg font-label text-label-xs border transition-colors ${
+                    targetGroupFilter === cat
+                      ? 'bg-primary text-on-primary border-primary'
+                      : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <select
+                value={selectedOpdId}
+                onChange={(e) => setSelectedOpdId(e.target.value)}
+                className="md:col-span-9 rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+              >
+                <option value="">
+                  -- Pilih Objek Sasaran dari Master ({filteredMasterOpd.length} tersedia) --
+                </option>
+                {filteredMasterOpd.slice(0, 200).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nama} ({o.kategori} · {o.wilayahIrban})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleAddTargetFromMaster}
+                className="md:col-span-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary text-on-primary font-label text-label-sm px-3 py-2 hover:opacity-95 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" aria-hidden={true} />
+                Tambah Objek Sasaran
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <input
+                type="text"
+                value={customOpdName}
+                onChange={(e) => setCustomOpdName(e.target.value)}
+                placeholder="Atau ketik nama objek sasaran manual..."
+                className="md:col-span-4 rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+              />
+              <input
+                type="text"
+                value={customAuditiName}
+                onChange={(e) => setCustomAuditiName(e.target.value)}
+                placeholder="Nama Pimpinan / Kepala Entitas"
+                className="md:col-span-3 rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+              />
+              <input
+                type="text"
+                value={customAlamat}
+                onChange={(e) => setCustomAlamat(e.target.value)}
+                placeholder="Alamat / Lokasi"
+                className="md:col-span-3 rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomTarget}
+                className="md:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-outline bg-background hover:bg-hover-tint font-label text-label-sm text-on-surface px-3 py-2 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" aria-hidden={true} />
+                Manual
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Added Targets List */}
+        {targets.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {targets.map((t, idx) => (
+              <div
+                key={t.id}
+                className="flex items-start justify-between gap-2 rounded-lg border border-outline bg-background px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="font-label text-label-sm text-on-surface truncate">
+                    {idx + 1}. {t.opdName}
+                  </p>
+                  <p className="font-body text-body-xs text-on-surface-variant truncate">
+                    {t.kategoriEntitas || 'OPD'} · Pimpinan: {t.auditiName || '-'} · {t.alamat || '-'}
+                  </p>
+                </div>
+                {!isLockedAfterSpt && targets.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveTarget(t.id)}
+                    aria-label={`Hapus objek ${t.opdName}`}
+                    className="p-1 rounded text-danger hover:bg-danger-container/50 shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Exemption Toggle */}

@@ -20,16 +20,27 @@ import {
   AppSettings,
   AssignmentRecord,
   DocumentTemplateConfig,
+  KmDocumentRequirement,
   MasterPegawai,
   MasterPenanggungJawab,
+  RanwasPlan,
   TeamMember,
 } from '../types';
 import { formatDateId } from './dateUtils';
+import {
+  assignmentToRanwasPlan,
+  buildDppDocBlocks,
+  buildPiaDocBlocks,
+} from '../modules/ranwas/planningTemplates';
+import { KM_STAGE_LABELS } from '../modules/kendali-mutu/kmSeeds';
+import { fillDocxTemplateBlob, triggerBlobDownload } from './docxTemplateFiller';
 
 export interface DocxGenerationOptions {
   masterPegawai?: MasterPegawai[];
   masterPenanggungJawab?: MasterPenanggungJawab[];
   reviewMode?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD';
+  ranwasPlan?: RanwasPlan;
+  kmRequirement?: KmDocumentRequirement;
 }
 
 const FONT = 'Arial';
@@ -1626,14 +1637,14 @@ function buildReviewSheetDoc(
 
   let headerFill = 'FFC000'; // Kuning (#5)
   let reviewerLabel = 'Inspektur';
-  let sigHeading = 'INSPEKTUR DAERAH KABUPATEN SUMEDANG';
+  let sigHeading = templateConfig?.closingNote?.trim() || 'INSPEKTUR DAERAH KABUPATEN SUMEDANG';
   let signerName = settings.inspekturNama;
   let signerNip = settings.inspekturNip;
 
   if (variant === 'pm') {
     headerFill = 'E5E7EB'; // Putih / Abu muda (#6)
     reviewerLabel = 'Pengendali Mutu';
-    sigHeading = 'PENGENDALI MUTU';
+    sigHeading = templateConfig?.closingNote?.trim() || 'PENGENDALI MUTU';
     const pmMember = resolveTeamMemberByRole(assignment, 'pengendali mutu');
     const pjIrban = resolveIrbanPj(assignment, settings, options);
     signerName = pmMember?.name || pjIrban.nama;
@@ -1641,7 +1652,7 @@ function buildReviewSheetDoc(
   } else if (variant === 'pt') {
     headerFill = '009900'; // Hijau (#7)
     reviewerLabel = 'Pengendali Teknis';
-    sigHeading = 'PENGENDALI TEKNIS';
+    sigHeading = templateConfig?.closingNote?.trim() || 'PENGENDALI TEKNIS';
     const ptMember = resolveTeamMemberByRole(assignment, 'pengendali teknis');
     signerName = ptMember?.name || '-';
     signerNip = ptMember?.nip || '-';
@@ -2024,7 +2035,7 @@ function buildSptjmbDoc(
 }
 
 // =====================================================================
-// FALLBACK GENERIC LAYOUT (untuk dokumen selain #1–#8)
+// FALLBACK GENERIC & KENDALI MUTU LAYOUT (sesuai Master Dokumen)
 // =====================================================================
 function buildGenericDoc(
   assignment: AssignmentRecord,
@@ -2037,6 +2048,11 @@ function buildGenericDoc(
   const opdList = assignment.opdTargets.map((t) => t.opdName).join(', ');
   const nomorSpDisplay = assignment.nomorSp || '(Menunggu Penerbitan Nomor SP)';
   const titleDisplay = (templateConfig?.headerTitle || docTypeName).toUpperCase();
+  const subtitleDisplay = templateConfig?.subtitle?.trim();
+  const openingText = templateConfig?.openingText?.trim();
+  const closingNote = templateConfig?.closingNote?.trim();
+  const sections = templateConfig?.sectionsTemplate || [];
+  const kmReq = options?.kmRequirement;
   const tanggalTtd = getDocDateText(assignment, false);
 
   const infoRows: Array<[string, string]> = [
@@ -2059,6 +2075,20 @@ function buildGenericDoc(
       `${assignment.kodeAkunAnggaran} — Rp ${formatNominalRupiahNoSymbol(assignment.biayaEstimasi)}`,
     ],
   ];
+
+  if (kmReq) {
+    infoRows.unshift(
+      ['Kode & Tahap KM', `${kmReq.code} — ${KM_STAGE_LABELS[kmReq.stage]}`],
+      [
+        'Kategori / Cakupan KM',
+        `${kmReq.categoryName || KM_STAGE_LABELS[kmReq.stage]} (${
+          !kmReq.inspectionType || kmReq.inspectionType === 'ALL'
+            ? 'Semua Jenis Pengawasan'
+            : kmReq.inspectionType
+        })`,
+      ]
+    );
+  }
 
   const infoTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
@@ -2127,12 +2157,33 @@ function buildGenericDoc(
     ],
   });
 
+  const openingParagraphs: Paragraph[] = openingText
+    ? openingText.split('\n').filter(Boolean).map((line) =>
+        p(line, { size: 19, align: AlignmentType.JUSTIFIED, before: 40, after: 60 })
+      )
+    : [];
+
+  const sectionParagraphs: Paragraph[] = sections.flatMap((sec) => [
+    p(sec.label, { bold: true, size: 20, color: '101B3D', before: 140, after: 40 }),
+    ...(sec.content || '-')
+      .split('\n')
+      .map((line) =>
+        p(line || ' ', { size: 19, align: AlignmentType.JUSTIFIED, before: 10, after: 35 })
+      ),
+  ]);
+
+  const closingParagraphs: Paragraph[] = closingNote
+    ? closingNote.split('\n').filter(Boolean).map((line) =>
+        p(line, { size: 19, align: AlignmentType.JUSTIFIED, before: 100, after: 40 })
+      )
+    : [];
+
   return [
     ...buildKopSurat(settings, kopImage, 'PEMERINTAH DAERAH KABUPATEN SUMEDANG', 'double'),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       heading: HeadingLevel.HEADING_2,
-      spacing: { before: 160, after: 60 },
+      spacing: { before: 160, after: subtitleDisplay ? 30 : 60 },
       children: [
         new TextRun({
           text: titleDisplay,
@@ -2144,11 +2195,25 @@ function buildGenericDoc(
         }),
       ],
     }),
-    p(`Nomor: ${nomorSpDisplay}`, { size: 19, align: AlignmentType.CENTER, after: 140 }),
+    ...(subtitleDisplay
+      ? [
+          p(subtitleDisplay, {
+            size: 17,
+            italics: true,
+            color: '475569',
+            align: AlignmentType.CENTER,
+            after: 30,
+          }),
+        ]
+      : []),
+    p(`Nomor: ${nomorSpDisplay}`, { size: 19, align: AlignmentType.CENTER, after: 120 }),
+    ...openingParagraphs,
     infoTable,
+    ...sectionParagraphs,
     p('SUSUNAN TIM PENGAWASAN', { bold: true, size: 20, before: 200, after: 80 }),
     teamTable,
-    p(`Sumedang, ${tanggalTtd}`, { size: 19, align: AlignmentType.RIGHT, before: 240, after: 20 }),
+    ...closingParagraphs,
+    p(`Sumedang, ${tanggalTtd}`, { size: 19, align: AlignmentType.RIGHT, before: 220, after: 20 }),
     p('INSPEKTUR DAERAH KABUPATEN SUMEDANG,', {
       bold: true,
       size: 19,
@@ -2167,16 +2232,32 @@ function buildGenericDoc(
 }
 
 // =====================================================================
-// ENTRY POINT
+// ENTRY POINTS
 // =====================================================================
-export async function generateAndDownloadDocx(
+export async function buildDocxBlob(
   assignment: AssignmentRecord,
   docTypeName: string,
-  fileName: string,
   settings: AppSettings,
   templateConfig?: DocumentTemplateConfig,
   options?: DocxGenerationOptions
 ): Promise<Blob> {
+  if (templateConfig?.customFileDataUrl) {
+    const customBlob = await fillDocxTemplateBlob(
+      templateConfig.customFileDataUrl,
+      assignment,
+      settings,
+      {
+        masterPegawai: options?.masterPegawai,
+        masterPenanggungJawab: options?.masterPenanggungJawab,
+        templateConfig,
+        kmRequirement: options?.kmRequirement,
+      }
+    );
+    if (customBlob) {
+      return customBlob;
+    }
+  }
+
   const kopImage = parseKopImage(settings);
   const idx = templateConfig?.index;
 
@@ -2209,6 +2290,25 @@ export async function generateAndDownloadDocx(
     case 8:
       children = buildSptjmbDoc(assignment, settings, kopImage, templateConfig, options);
       break;
+    case 9: {
+      const plan =
+        options?.ranwasPlan ||
+        assignmentToRanwasPlan(assignment, options?.masterPenanggungJawab || [], settings);
+      children = buildPiaDocBlocks(
+        plan,
+        settings,
+        options?.masterPenanggungJawab || [],
+        templateConfig
+      );
+      break;
+    }
+    case 10: {
+      const plan =
+        options?.ranwasPlan ||
+        assignmentToRanwasPlan(assignment, options?.masterPenanggungJawab || [], settings);
+      children = buildDppDocBlocks(plan, settings, templateConfig);
+      break;
+    }
     default:
       children = buildGenericDoc(assignment, docTypeName, settings, kopImage, templateConfig, options);
       break;
@@ -2237,14 +2337,18 @@ export async function generateAndDownloadDocx(
     ],
   });
 
-  const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return Packer.toBlob(doc);
+}
+
+export async function generateAndDownloadDocx(
+  assignment: AssignmentRecord,
+  docTypeName: string,
+  fileName: string,
+  settings: AppSettings,
+  templateConfig?: DocumentTemplateConfig,
+  options?: DocxGenerationOptions
+): Promise<Blob> {
+  const blob = await buildDocxBlob(assignment, docTypeName, settings, templateConfig, options);
+  triggerBlobDownload(blob, fileName);
   return blob;
 }

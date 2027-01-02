@@ -14,6 +14,7 @@ import {
 } from 'docx';
 import {
   AppSettings,
+  AssignmentRecord,
   DocumentTemplateConfig,
   MasterPenanggungJawab,
   RanwasPlan,
@@ -401,7 +402,83 @@ function buildDualSignatureTable(
   });
 }
 
-function buildPiaDocBlocks(
+export function assignmentToRanwasPlan(
+  assignment: AssignmentRecord,
+  masterPenanggungJawab: MasterPenanggungJawab[] = [],
+  settings?: AppSettings
+): RanwasPlan {
+  const findMember = (kw: string) =>
+    assignment.team.find((m) => m.role.toLowerCase().includes(kw.toLowerCase()));
+  const pjMember = findMember('penanggung jawab') || findMember('pengendali mutu');
+  const ptMember = findMember('pengendali teknis');
+  const ktMember = findMember('ketua tim');
+  const irbanMatch = masterPenanggungJawab.find(
+    (pj) => pj.aktif && pj.nama.toLowerCase() === assignment.irban.toLowerCase()
+  );
+  const firstOpd = assignment.opdTargets[0];
+  const allOpdNames =
+    assignment.opdTargets.map((t) => t.opdName).filter(Boolean).join('; ') || '-';
+  const allAddresses =
+    assignment.opdTargets.map((t) => t.alamat).filter(Boolean).join('; ') ||
+    settings?.alamatInstansi ||
+    '-';
+
+  return {
+    id: `fallback-ranwas-${assignment.id}`,
+    kodeRanwas: assignment.nomorSp || assignment.nomorRegister,
+    tahun: assignment.tahunAnggaran,
+    judul: assignment.namaPenugasan,
+    jenisPenugasan: assignment.jenisPenugasan,
+    irban: assignment.irban,
+    opdNama: allOpdNames,
+    opdTargets: assignment.opdTargets,
+    pimpinanAuditi: firstOpd?.auditiName || '-',
+    alamatAuditi: allAddresses,
+    penanggungJawab: pjMember?.name || irbanMatch?.pejabatNama || settings?.inspekturNama || '-',
+    pengendaliTeknis: ptMember?.name || '-',
+    ketuaTim: ktMember?.name || '-',
+    status: 'DISETUJUI',
+    updatedAt: assignment.tanggalSp || assignment.tanggalMulai || assignment.tanggalPengajuan,
+    pia: {
+      sasaranStrategis: assignment.uraianPenugasan || assignment.namaPenugasan,
+      profilRisiko: 'Sedang',
+      skorRisiko: 65,
+      areaFokus: assignment.uraianPenugasan || assignment.namaPenugasan,
+      ruangLingkup: `Pelaksanaan ${assignment.jenisPenugasan} pada ${allOpdNames}`,
+      kriteriaEvaluasi: assignment.dasarSp || 'Peraturan perundang-undangan yang berlaku',
+      metodologi:
+        'Penelaahan dokumen, konfirmasi, wawancara, uji petik, dan analisis pengendalian intern.',
+      kebutuhanSumberDaya: `Tim ${assignment.team.length || 1} personel (${assignment.hariKerja} Hari Kerja)`,
+      estimasiHari: assignment.hariKerja || 5,
+      estimasiAnggaran: assignment.biayaEstimasi || 0,
+      dikecualikan: false,
+      alasanPengecualian: '',
+      lampiran: [],
+      statusPia: 'Disetujui',
+    },
+    dpp: {
+      nomorDpp: assignment.nomorSp || assignment.nomorRegister,
+      dasarPenugasan: assignment.dasarSp || '-',
+      tujuanPengawasan: assignment.uraianPenugasan || assignment.namaPenugasan,
+      objekPengawasan: allOpdNames,
+      lokasi: allAddresses,
+      periodeMulai: assignment.tanggalMulai,
+      periodeSelesai: assignment.tanggalSelesai,
+      susunanTim: assignment.team,
+      biayaOperasional: assignment.biayaEstimasi || 0,
+      versiRevisi: 1,
+      catatanRevisi: '',
+      alatAngkutan: assignment.alatAngkutan || 'Kendaraan Dinas',
+    },
+    programKerja: [],
+    reviewNotes: [],
+    auditTrail: [],
+    convertedAssignmentId: assignment.id,
+    convertedNomorRegister: assignment.nomorRegister,
+  };
+}
+
+export function buildPiaDocBlocks(
   plan: RanwasPlan,
   settings: AppSettings,
   masterPenanggungJawab: MasterPenanggungJawab[],
@@ -617,7 +694,7 @@ function parseRiskRows(raw: string): TableRow[] {
   });
 }
 
-function buildDppDocBlocks(
+export function buildDppDocBlocks(
   plan: RanwasPlan,
   settings: AppSettings,
   templateConfig?: DocumentTemplateConfig
@@ -687,6 +764,9 @@ function buildDppDocBlocks(
         }),
         new TableRow({
           children: [makeCell('5. Periode Penugasan', true, 'F4F6FB', 34), makeCell(`${formatDateId(plan.dpp.periodeMulai, true)} s.d. ${formatDateId(plan.dpp.periodeSelesai, true)}`, false, undefined, 66)],
+        }),
+        new TableRow({
+          children: [makeCell('6. Alat Angkutan', true, 'F4F6FB', 34), makeCell(plan.dpp.alatAngkutan || 'Kendaraan Dinas', false, undefined, 66)],
         }),
       ],
     }),

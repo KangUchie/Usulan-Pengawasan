@@ -40,6 +40,7 @@ import { DocumentPreviewModal } from '../modules/kendali-mutu/DocumentPreviewMod
 import { ReviewQueueView } from '../modules/kendali-mutu/ReviewQueueView';
 import { DocumentRequirementsManager } from '../modules/kendali-mutu/DocumentRequirementsManager';
 import { downloadKmSampleTemplate } from '../modules/kendali-mutu/fileSessionCache';
+import { filterListByIrban } from '../utils/irbanFilter';
 
 type KmTab = 'checklist' | 'queue' | 'master';
 
@@ -91,13 +92,19 @@ export const KendaliMutuPage: React.FC = () => {
     updateKmRequirement,
     toggleKmRequirementActive,
     deleteKmRequirement,
+    openKmGenerator,
   } = useApipStore();
 
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
+
   const sortedAssignments = useMemo(() => {
-    const activeYear = assignments.filter((a) => a.tahunAnggaran === tahunAnggaran);
-    const otherYears = assignments.filter((a) => a.tahunAnggaran !== tahunAnggaran);
+    const activeYear = scopedAssignments.filter((a) => a.tahunAnggaran === tahunAnggaran);
+    const otherYears = scopedAssignments.filter((a) => a.tahunAnggaran !== tahunAnggaran);
     return [...activeYear, ...otherYears];
-  }, [assignments, tahunAnggaran]);
+  }, [scopedAssignments, tahunAnggaran]);
 
   const [activeTab, setActiveTab] = useState<KmTab>('checklist');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(
@@ -202,15 +209,25 @@ export const KendaliMutuPage: React.FC = () => {
     [kmRequirements, checklistDocs, selectedAssignment?.jenisPenugasan]
   );
 
+  const scopedAssignmentIds = useMemo(
+    () => new Set(scopedAssignments.map((a) => a.id)),
+    [scopedAssignments]
+  );
+
+  const scopedKmDocuments = useMemo(
+    () => kmDocuments.filter((d) => scopedAssignmentIds.has(d.assignmentId)),
+    [kmDocuments, scopedAssignmentIds]
+  );
+
   const globalQueueCount = useMemo(
     () =>
-      kmDocuments.filter(
+      scopedKmDocuments.filter(
         (d) =>
           d.status === 'DIUPLOAD' ||
           d.status === 'DIREVIEW' ||
           d.status === 'REVIEW_ULANG'
       ).length,
-    [kmDocuments]
+    [scopedKmDocuments]
   );
 
   const filteredChecklist = useMemo(() => {
@@ -237,7 +254,7 @@ export const KendaliMutuPage: React.FC = () => {
   }, [checklistDocs, stageFilter, statusFilter, mandatoryOnly, searchQuery, reqById]);
 
   const getAssignmentLabelById = (assignmentId: string) => {
-    const found = assignments.find((a) => a.id === assignmentId);
+    const found = scopedAssignments.find((a) => a.id === assignmentId);
     if (!found) return assignmentId;
     const objek = found.opdTargets?.[0]?.opdName || found.namaPenugasan || found.nomorRegister;
     return `${found.nomorRegister} • ${objek}`;
@@ -448,8 +465,8 @@ export const KendaliMutuPage: React.FC = () => {
       {/* Tab Content */}
       {activeTab === 'queue' && (
         <ReviewQueueView
-          documents={kmDocuments}
-          assignments={assignments}
+          documents={scopedKmDocuments}
+          assignments={scopedAssignments}
           canReview={roleCaps.canReview}
           onReviewDocument={(doc) =>
             setReviewTarget({
@@ -480,6 +497,7 @@ export const KendaliMutuPage: React.FC = () => {
           onUpdate={updateKmRequirement}
           onToggleActive={toggleKmRequirementActive}
           onDelete={deleteKmRequirement}
+          onOpenGenerator={() => openKmGenerator(selectedAssignmentId || undefined)}
           onNotify={showToast}
           uploadedByLabel={activeUser.name || activeUser.role}
         />

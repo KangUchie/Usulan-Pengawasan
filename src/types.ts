@@ -508,6 +508,7 @@ export interface RanwasDppData {
   biayaOperasional: number;
   versiRevisi: number;
   catatanRevisi: string;
+  alatAngkutan?: string;
   aiDraftSections?: TemplateSectionDraft[];
 }
 
@@ -554,6 +555,7 @@ export interface RanwasPlan {
   irban: IrbanCode;
   kategoriEntitas?: AuditiCategory;
   opdNama: string;
+  opdTargets?: OpdTarget[];
   pimpinanAuditi: string;
   alamatAuditi: string;
   penanggungJawab: string;

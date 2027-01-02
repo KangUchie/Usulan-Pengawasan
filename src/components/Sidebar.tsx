@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { NavRoute } from '../types';
 import { useApipStore } from '../store/useApipStore';
+import { filterListByIrban } from '../utils/irbanFilter';
 import msrLogo from '../assets/images/msr_logo_clean_1798536070572.jpg';
 
 interface NavItem {
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const {
+    activeUser,
     activeRoute,
     setActiveRoute,
     setEditingAssignmentId,
@@ -54,14 +56,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     canAccessRoute,
   } = useApipStore();
 
-  const verifikasiCount = assignments.filter(
+  const scopedAssignments = filterListByIrban(assignments, activeUser);
+  const scopedAssignmentIds = new Set(scopedAssignments.map((a) => a.id));
+
+  const verifikasiCount = scopedAssignments.filter(
     (a) => a.status === 'Diajukan' || a.status === 'Verifikasi'
   ).length;
-  const irbanCount = assignments.filter((a) => a.status === 'Menunggu Persetujuan Irban').length;
-  const inspekturCount = assignments.filter((a) => a.status === 'Menunggu Persetujuan').length;
-  const siapSpCount = assignments.filter((a) => a.status === 'Disetujui').length;
+  const irbanCount = scopedAssignments.filter((a) => a.status === 'Menunggu Persetujuan Irban').length;
+  const inspekturCount = scopedAssignments.filter((a) => a.status === 'Menunggu Persetujuan').length;
+  const siapSpCount = scopedAssignments.filter((a) => a.status === 'Disetujui').length;
   const kmQueueCount = kmDocuments.filter(
-    (d) => d.status === 'DIUPLOAD' || d.status === 'DIREVIEW' || d.status === 'REVIEW_ULANG'
+    (d) =>
+      scopedAssignmentIds.has(d.assignmentId) &&
+      (d.status === 'DIUPLOAD' || d.status === 'DIREVIEW' || d.status === 'REVIEW_ULANG')
   ).length;
 
   const allNavItems: NavItem[] = [

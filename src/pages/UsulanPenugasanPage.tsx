@@ -27,6 +27,7 @@ import {
   formatDateId,
   formatRupiah,
 } from '../utils/dateUtils';
+import { getScopedIrbanForUser } from '../utils/irbanFilter';
 
 const STEPS = [
   { id: 1, title: 'Informasi Umum' },
@@ -53,6 +54,7 @@ export const UsulanPenugasanPage: React.FC = () => {
   } = useApipStore();
 
   const canCreateUsulan = hasPermission('create_usulan');
+  const scopedIrban = getScopedIrbanForUser(activeUser);
 
   const existing = useMemo(
     () => assignments.find((a) => a.id === editingAssignmentId) || null,
@@ -73,7 +75,8 @@ export const UsulanPenugasanPage: React.FC = () => {
   const [jenisPenugasan, setJenisPenugasan] = useState<JenisPenugasan>(
     existing?.jenisPenugasan || 'Audit Ketaatan'
   );
-  const [irban, setIrban] = useState<IrbanCode>(existing?.irban || 'Irban II');
+  const defaultIrban: IrbanCode = scopedIrban || existing?.irban || 'Irban II';
+  const [irban, setIrban] = useState<IrbanCode>(defaultIrban);
   const [namaPenugasan, setNamaPenugasan] = useState(
     existing?.namaPenugasan || 'Audit Operasional Pelayanan Administrasi Kependudukan'
   );
@@ -90,7 +93,7 @@ export const UsulanPenugasanPage: React.FC = () => {
     'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
   >(existing?.modeReviewSheet || 'Satu Halaman per OPD');
 
-  const initialIrban: IrbanCode = existing?.irban || 'Irban II';
+  const initialIrban: IrbanCode = defaultIrban;
   const initialOpdInIrban =
     masterOpd.find((o) => o.wilayahIrban === initialIrban) || masterOpd[0];
 
@@ -167,7 +170,7 @@ export const UsulanPenugasanPage: React.FC = () => {
 
   const [newMemberId, setNewMemberId] = useState(
     () =>
-      masterPegawai.find((p) => p.aktif && p.irban === (existing?.irban || 'Irban II'))?.id || ''
+      masterPegawai.find((p) => p.aktif && p.irban === defaultIrban)?.id || ''
   );
   const [newMemberRole, setNewMemberRole] = useState<TeamMember['role']>('Anggota Tim (AT)');
   const [newMemberDays, setNewMemberDays] = useState(8);
@@ -701,8 +704,9 @@ export const UsulanPenugasanPage: React.FC = () => {
                 </span>
                 <select
                   value={irban}
+                  disabled={Boolean(scopedIrban)}
                   onChange={(e) => handleIrbanChange(e.target.value as IrbanCode)}
-                  className="w-full h-11 px-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary"
+                  className="w-full h-11 px-3.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary disabled:opacity-75"
                 >
                   {IRBAN_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>

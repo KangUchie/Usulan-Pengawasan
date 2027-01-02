@@ -1,0 +1,30 @@
+Halaman Dashboard 
+1. Data diseluruh Panel sesuaikan dengan akun aktif masing-masing irban kecuali akun Admin dan Instruktur
+
+Halaman PKPT 
+1. Data diseluruh Panel sesuaikan dengan akun aktif masing-masing irban kecuali akun Admin dan Instruktur
+2. Hilangkan tombol Gabung, Impor CSV dan Tombol Aksi
+3. Data sesuaikan dengan Tahun Aktif
+
+Halaman Ranwas
+1. Data diseluruh Panel sesuaikan dengan akun aktif masing-masing irban kecuali akun Admin dan Instruktur
+2. Tombol Hapus dihilangkan kecuali akun Admin
+3. Tombol Wilayah / Seluruh Wilayah sesuaikan dengan akun aktif masing-masing irban kecuali akun Admin dan Instruktur
+
+Panel PIA
+1. Tombol Isi AI perbiki agar bisa aktif
+2. Wilayah Pelaksana (Irban) sesuaikan dengan akun aktif masing-masing irban kecuali akun Admin
+2. Tambah Objek Sasaran bisa lebih dari 1 
+
+Panel DPP
+1. Sesuiakan Isi dengan Data Panel PIA
+2. Tambah Tombol Pilihan Kelompok Objek Pengawasan / sasaran (seperti Pemda, OPD, Sekolah)
+3. Tambah Objek Sasaran bisa lebih dari 1
+4. Pada Susun Tim (ada pencarian Nama sesuaikan dengan Posisi di Irban yang sama) 
+5. Tambah Tombol Lintas Irban 
+6. Ada pencarian Nama sesuaikan dengan Irban yang dipilih
+7. Tidak boleh ada Nama yang sama dalam satu Tim
+8. Tambahkan Alat Angkutan (Kendaraan Dinas, Kendaraan Pribadi, Angkutan Umum)
+9. Beri Peringatan Bila Jenis Audit & Objek  Pengawasan Pernah ada dalam tahun yang sama
+10. Beri Catatan Bila Penugasan Personil ada Nama Yang sama pada saat tanggal SP masih aktif (bersamaan) 
+

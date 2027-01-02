@@ -16,6 +16,7 @@ import { formatPeriodId } from '../utils/dateUtils';
 import { getSpDeadlineInfo } from '../utils/spDeadline';
 import { SpDeadlineBadge } from '../components/SpDeadlineBadge';
 import { StatusBadge } from '../components/StatusBadge';
+import { filterListByIrban, getScopedIrbanForUser } from '../utils/irbanFilter';
 
 interface DaftarPenugasanPageProps {
   onInspect: (assignment: AssignmentRecord) => void;
@@ -25,6 +26,7 @@ const PAGE_SIZE = 6;
 
 export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInspect }) => {
   const {
+    activeUser,
     assignments,
     masterJenisPengawasan,
     masterPenanggungJawab,
@@ -36,13 +38,22 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
     deleteDraft,
   } = useApipStore();
 
+  const scopedIrban = getScopedIrbanForUser(activeUser);
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
+
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [irbanFilter, setIrbanFilter] = useState('');
   const [jenisFilter, setJenisFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
+  const effectiveIrbanFilter = scopedIrban || irbanFilter;
+
   const irbanOptions = useMemo(() => {
+    if (scopedIrban) return [scopedIrban];
     const seen = new Set<string>();
     const list: string[] = [];
     const add = (val?: string) => {
@@ -56,9 +67,9 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
     masterPenanggungJawab.forEach((pj) => {
       if (pj.aktif) add(pj.nama);
     });
-    assignments.forEach((a) => add(a.irban));
+    scopedAssignments.forEach((a) => add(a.irban));
     return list;
-  }, [assignments, masterPenanggungJawab]);
+  }, [scopedIrban, scopedAssignments, masterPenanggungJawab]);
 
   const jenisOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -71,49 +82,49 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
       }
     };
     masterJenisPengawasan.forEach((j) => add(j.nama));
-    assignments.forEach((a) => add(a.jenisPenugasan));
+    scopedAssignments.forEach((a) => add(a.jenisPenugasan));
     return list;
-  }, [assignments, masterJenisPengawasan]);
+  }, [scopedAssignments, masterJenisPengawasan]);
 
   const summaryCounts = useMemo(() => {
-    const verifikasi = assignments.filter(
+    const verifikasi = scopedAssignments.filter(
       (a) => a.status === 'Verifikasi' || a.status === 'Diajukan'
     ).length;
-    const persetujuan = assignments.filter(
+    const persetujuan = scopedAssignments.filter(
       (a) => a.status === 'Menunggu Persetujuan' || a.status === 'Menunggu Persetujuan Irban'
     ).length;
-    const dikembalikan = assignments.filter((a) => a.status === 'Dikembalikan').length;
-    const selesai = assignments.filter((a) => a.status === 'Selesai').length;
-    const expiringSp = assignments.filter((a) => getSpDeadlineInfo(a) !== null).length;
+    const dikembalikan = scopedAssignments.filter((a) => a.status === 'Dikembalikan').length;
+    const selesai = scopedAssignments.filter((a) => a.status === 'Selesai').length;
+    const expiringSp = scopedAssignments.filter((a) => getSpDeadlineInfo(a) !== null).length;
     return {
-      total: assignments.length,
+      total: scopedAssignments.length,
       verifikasi,
       persetujuan,
       dikembalikan,
       selesai,
       expiringSp,
     };
-  }, [assignments]);
+  }, [scopedAssignments]);
 
   const irbanCounts = useMemo(() => {
     const map = new Map<string, number>();
-    assignments.forEach((a) => {
+    scopedAssignments.forEach((a) => {
       if (a.irban) map.set(a.irban, (map.get(a.irban) || 0) + 1);
     });
     return map;
-  }, [assignments]);
+  }, [scopedAssignments]);
 
   const jenisCounts = useMemo(() => {
     const map = new Map<string, number>();
-    assignments.forEach((a) => {
+    scopedAssignments.forEach((a) => {
       if (a.jenisPenugasan) map.set(a.jenisPenugasan, (map.get(a.jenisPenugasan) || 0) + 1);
     });
     return map;
-  }, [assignments]);
+  }, [scopedAssignments]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return assignments.filter((a) => {
+    return scopedAssignments.filter((a) => {
       const opdText = a.opdTargets.map((o) => o.opdName).join(' ');
       const teamText = a.team.map((m) => `${m.name} ${m.role}`).join(' ');
       const matchQ =
@@ -132,13 +143,15 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
           : statusFilter === '__VERIFIKASI__'
           ? a.status === 'Verifikasi' || a.status === 'Diajukan'
           : a.status === statusFilter);
-      const matchIrban = !irbanFilter || a.irban === irbanFilter;
+      const matchIrban = !effectiveIrbanFilter || a.irban === effectiveIrbanFilter;
       const matchJenis = !jenisFilter || a.jenisPenugasan === jenisFilter;
       return matchQ && matchStatus && matchIrban && matchJenis;
     });
-  }, [assignments, query, statusFilter, irbanFilter, jenisFilter]);
+  }, [scopedAssignments, query, statusFilter, effectiveIrbanFilter, jenisFilter]);
 
-  const hasActiveFilters = Boolean(query.trim() || statusFilter || irbanFilter || jenisFilter);
+  const hasActiveFilters = Boolean(
+    query.trim() || statusFilter || (!scopedIrban && irbanFilter) || jenisFilter
+  );
 
   const handleResetFilters = () => {
     setQuery('');
@@ -200,12 +213,13 @@ export const DaftarPenugasanPage: React.FC<DaftarPenugasanPageProps> = ({ onInsp
             </select>
 
             <select
-              value={irbanFilter}
+              value={effectiveIrbanFilter}
+              disabled={Boolean(scopedIrban)}
               onChange={(e) => resetToPage1(setIrbanFilter)(e.target.value)}
               aria-label="Filter Tim Irban atau Penanggung Jawab"
-              className="h-10 px-3 rounded border border-outline bg-surface text-on-surface font-body text-body-sm focus:border-primary"
+              className="h-10 px-3 rounded border border-outline bg-surface text-on-surface font-body text-body-sm focus:border-primary disabled:opacity-75"
             >
-              <option value="">Semua Tim Irban / PJ</option>
+              {!scopedIrban && <option value="">Semua Tim Irban / PJ</option>}
               {irbanOptions.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt} ({irbanCounts.get(opt) || 0})

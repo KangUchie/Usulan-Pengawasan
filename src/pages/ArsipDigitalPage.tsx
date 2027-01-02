@@ -2,15 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Filter, FolderArchive, Search } from 'lucide-react';
 import { useApipStore } from '../store/useApipStore';
 import { IRBAN_OPTIONS, IrbanCode } from '../types';
+import { getScopedIrbanForUser, normalizeIrbanName } from '../utils/irbanFilter';
 
 const PAGE_SIZE = 15;
 
 export const ArsipDigitalPage: React.FC = () => {
-  const { assignments, documents, downloadDocument, setActiveRoute, canAccessRoute } =
+  const { activeUser, assignments, documents, downloadDocument, setActiveRoute, canAccessRoute } =
     useApipStore();
+  const scopedIrban = getScopedIrbanForUser(activeUser);
   const [query, setQuery] = useState('');
   const [irbanFilter, setIrbanFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
+
+  const effectiveIrbanFilter = scopedIrban || irbanFilter;
 
   // Peta assignmentId / nomorRegister -> Irban Penanggung Jawab
   const irbanLookup = useMemo(() => {
@@ -23,14 +27,15 @@ export const ArsipDigitalPage: React.FC = () => {
     return { byId, byReg };
   }, [assignments]);
 
-  const enrichedDocs = useMemo(
-    () =>
-      documents.map((d) => ({
-        ...d,
-        irban: irbanLookup.byId.get(d.assignmentId) || irbanLookup.byReg.get(d.nomorRegister),
-      })),
-    [documents, irbanLookup]
-  );
+  const enrichedDocs = useMemo(() => {
+    const mapped = documents.map((d) => ({
+      ...d,
+      irban: irbanLookup.byId.get(d.assignmentId) || irbanLookup.byReg.get(d.nomorRegister),
+    }));
+    if (!scopedIrban) return mapped;
+    const normUser = normalizeIrbanName(scopedIrban);
+    return mapped.filter((d) => Boolean(d.irban) && normalizeIrbanName(d.irban) === normUser);
+  }, [documents, irbanLookup, scopedIrban]);
 
   const irbanCounts = useMemo(() => {
     const counts: Record<string, number> = { ALL: enrichedDocs.length };
@@ -43,13 +48,13 @@ export const ArsipDigitalPage: React.FC = () => {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return enrichedDocs.filter((d) => {
-      if (irbanFilter !== 'ALL' && d.irban !== irbanFilter) return false;
+      if (effectiveIrbanFilter !== 'ALL' && d.irban !== effectiveIrbanFilter) return false;
       if (!q) return true;
       return `${d.fileName} ${d.docTypeName} ${d.nomorRegister} ${d.folderPath} ${d.irban || ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [enrichedDocs, irbanFilter, query]);
+  }, [enrichedDocs, effectiveIrbanFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -71,7 +76,7 @@ export const ArsipDigitalPage: React.FC = () => {
                 REPOSITORI ARSIP DIGITAL
               </h2>
               <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
-                {filtered.length} dari {documents.length} dokumen resmi tersimpan dengan versi
+                {filtered.length} dari {enrichedDocs.length} dokumen resmi tersimpan dengan versi
                 otomatis
               </p>
             </div>
@@ -95,16 +100,17 @@ export const ArsipDigitalPage: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <Filter className="w-4 h-4 text-on-surface-variant shrink-0" />
               <select
-                value={irbanFilter}
+                value={effectiveIrbanFilter}
+                disabled={Boolean(scopedIrban)}
                 onChange={(e) => {
                   setIrbanFilter(e.target.value);
                   setPage(1);
                 }}
                 aria-label="Filter Penanggung Jawab (Irban)"
-                className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm focus:border-primary focus:outline-none"
+                className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm focus:border-primary focus:outline-none disabled:opacity-75"
               >
-                <option value="ALL">Semua Irban ({irbanCounts.ALL})</option>
-                {IRBAN_OPTIONS.map((irban) => (
+                {!scopedIrban && <option value="ALL">Semua Irban ({irbanCounts.ALL})</option>}
+                {(scopedIrban ? [scopedIrban] : IRBAN_OPTIONS).map((irban) => (
                   <option key={irban} value={irban}>
                     {irban} ({irbanCounts[irban] || 0})
                   </option>
@@ -125,39 +131,41 @@ export const ArsipDigitalPage: React.FC = () => {
         </div>
 
         {/* Tombol Cepat Penanggung Jawab (Irban) */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setIrbanFilter('ALL');
-              setPage(1);
-            }}
-            className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
-              irbanFilter === 'ALL'
-                ? 'bg-primary text-on-primary border-primary'
-                : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
-            }`}
-          >
-            Semua Irban ({irbanCounts.ALL})
-          </button>
-          {IRBAN_OPTIONS.map((irban) => (
+        {!scopedIrban && (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={irban}
               type="button"
               onClick={() => {
-                setIrbanFilter(irban);
+                setIrbanFilter('ALL');
                 setPage(1);
               }}
               className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
-                irbanFilter === irban
+                irbanFilter === 'ALL'
                   ? 'bg-primary text-on-primary border-primary'
                   : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
               }`}
             >
-              {irban} ({irbanCounts[irban] || 0})
+              Semua Irban ({irbanCounts.ALL})
             </button>
-          ))}
-        </div>
+            {IRBAN_OPTIONS.map((irban) => (
+              <button
+                key={irban}
+                type="button"
+                onClick={() => {
+                  setIrbanFilter(irban);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
+                  irbanFilter === irban
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
+                }`}
+              >
+                {irban} ({irbanCounts[irban] || 0})
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="overflow-x-auto rounded-md border border-outline">
           <table className="w-full text-left border-collapse min-w-[900px]">

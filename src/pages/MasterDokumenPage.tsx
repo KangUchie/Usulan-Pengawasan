@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   CheckCircle2,
@@ -33,10 +33,25 @@ export const MasterDokumenPage: React.FC = () => {
     toggleKmRequirementActive,
     deleteKmRequirement,
     setActiveRoute,
+    masterDokumenInitialTab,
+    setMasterDokumenInitialTab,
+    setGeneratorInitialTab,
+    openKmGenerator,
     showToast,
   } = useApipStore();
 
-  const [activeTab, setActiveTab] = useState<MasterDokumenTab>('km');
+  const [activeTab, setActiveTab] = useState<MasterDokumenTab>(masterDokumenInitialTab || 'km');
+
+  useEffect(() => {
+    if (masterDokumenInitialTab) {
+      setActiveTab(masterDokumenInitialTab);
+    }
+  }, [masterDokumenInitialTab]);
+
+  const handleSelectTab = (tab: MasterDokumenTab) => {
+    setActiveTab(tab);
+    setMasterDokumenInitialTab(tab);
+  };
 
   const roleCaps = useMemo(
     () => getKmRoleCapabilities(activeUser.role, hasPermission),
@@ -181,7 +196,14 @@ export const MasterDokumenPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveRoute(activeTab === 'km' ? 'kendali-mutu' : 'generator')}
+            onClick={() => {
+              if (activeTab === 'km') {
+                setActiveRoute('kendali-mutu');
+              } else {
+                setGeneratorInitialTab('usulan');
+                setActiveRoute('generator');
+              }
+            }}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-outline bg-background px-3.5 py-2 text-xs font-semibold text-on-surface hover:bg-surface-container whitespace-nowrap transition-colors self-start lg:self-auto"
           >
             {activeTab === 'km' ? (
@@ -205,7 +227,7 @@ export const MasterDokumenPage: React.FC = () => {
         >
           <button
             type="button"
-            onClick={() => setActiveTab('km')}
+            onClick={() => handleSelectTab('km')}
             className={`inline-flex items-center gap-2 px-3.5 py-3 border-b-2 font-label text-label-sm whitespace-nowrap transition-colors ${
               activeTab === 'km'
                 ? 'border-primary text-primary bg-surface'
@@ -227,7 +249,7 @@ export const MasterDokumenPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveTab('usulan')}
+            onClick={() => handleSelectTab('usulan')}
             className={`inline-flex items-center gap-2 px-3.5 py-3 border-b-2 font-label text-label-sm whitespace-nowrap transition-colors ${
               activeTab === 'usulan'
                 ? 'border-primary text-primary bg-surface'
@@ -355,6 +377,7 @@ export const MasterDokumenPage: React.FC = () => {
           onDelete={deleteKmRequirement}
           onExportExcel={handleExportExcel}
           onOpenKm={() => setActiveRoute('kendali-mutu')}
+          onOpenGenerator={() => openKmGenerator()}
           onNotify={showToast}
           uploadedByLabel={activeUser.name || activeUser.role}
         />

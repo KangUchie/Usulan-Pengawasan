@@ -38,6 +38,7 @@ import { inferCategoryFromName } from '../utils/masterDataImport';
 import { getSpAlerts, SP_EXPIRING_SOON_DAYS } from '../utils/spDeadline';
 import { SpDeadlineBadge } from '../components/SpDeadlineBadge';
 import { StatusBadge } from '../components/StatusBadge';
+import { filterListByIrban, normalizeIrbanName } from '../utils/irbanFilter';
 
 const OBJECT_CATEGORY_COLORS: Record<AuditiCategory, string> = {
   Pemda: '#1E3A8A',
@@ -85,8 +86,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
   const effectivePjFilter = isPjScopedUser ? activeUser.irban || 'ALL' : selectedPjFilter;
 
   const yearAssignments = useMemo(
-    () => assignments.filter((a) => a.tahunAnggaran === tahunAnggaran),
-    [assignments, tahunAnggaran]
+    () =>
+      filterListByIrban(
+        assignments.filter((a) => a.tahunAnggaran === tahunAnggaran),
+        activeUser
+      ),
+    [assignments, tahunAnggaran, activeUser]
   );
 
   const spAlerts = useMemo(() => getSpAlerts(yearAssignments), [yearAssignments]);
@@ -284,7 +289,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
     });
     yearAssignments.forEach((a) => addUnit(a.irban));
 
-    return unitNames.map((irban) => {
+    const scopedNames = isPjScopedUser
+      ? unitNames.filter(
+          (u) => normalizeIrbanName(u) === normalizeIrbanName(activeUser.irban)
+        )
+      : unitNames;
+
+    return scopedNames.map((irban) => {
       const list = yearAssignments.filter((a) => a.irban === irban);
       const selesai = list.filter((a) => a.status === 'Selesai').length;
       const berjalan = list.filter((a) => a.status === 'Diterbitkan').length;
@@ -311,7 +322,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onInspect }) => {
         total: list.length,
       };
     });
-  }, [yearAssignments, masterPenanggungJawab]);
+  }, [yearAssignments, masterPenanggungJawab, isPjScopedUser, activeUser.irban]);
 
   const irbanTotals = useMemo(() => {
     const selesai = irbanChartData.reduce((acc, r) => acc + r.Selesai, 0);

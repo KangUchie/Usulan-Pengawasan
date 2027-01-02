@@ -38,6 +38,7 @@ import {
   MasterPenanggungJawab,
   NavRoute,
   NotificationItem,
+  OpdTarget,
   PermissionKey,
   PkptProgram,
   RanwasPlan,
@@ -56,7 +57,12 @@ import {
 import { cacheKmSessionFile } from '../modules/kendali-mutu/fileSessionCache';
 import { User } from 'firebase/auth';
 import { formatNowTimestampId, formatSpNumber } from '../utils/dateUtils';
-import { generateAndDownloadDocx } from '../utils/docxGenerator';
+import { buildDocxBlob, generateAndDownloadDocx } from '../utils/docxGenerator';
+import {
+  bundleBlobsAsZip,
+  isDocxDataUrl,
+  triggerBlobDownload,
+} from '../utils/docxTemplateFiller';
 import {
   inferCategoryFromName,
   normalizeJenjang,
@@ -469,6 +475,10 @@ interface ApipContextValue {
   setSelectedAssignmentId: (id: string | null) => void;
   editingAssignmentId: string | null;
   setEditingAssignmentId: (id: string | null) => void;
+  generatorInitialTab: 'usulan' | 'km24';
+  setGeneratorInitialTab: (tab: 'usulan' | 'km24') => void;
+  masterDokumenInitialTab: 'km' | 'usulan';
+  setMasterDokumenInitialTab: (tab: 'km' | 'usulan') => void;
   tahunAnggaran: number;
   setTahunAnggaran: (year: number) => void;
   activeUser: UserProfile;
@@ -576,6 +586,14 @@ interface ApipContextValue {
     assignmentId: string,
     reviewModeOverride?: 'Satu Halaman per OPD' | 'Gabungan Seluruh OPD'
   ) => Promise<number>;
+  generateKmDocx: (
+    assignmentId: string,
+    req: KmDocumentRequirement
+  ) => Promise<GeneratedDocument | null>;
+  generateAllKmDocx: (
+    assignmentId: string,
+    reqs: KmDocumentRequirement[]
+  ) => Promise<number>;
   downloadDocument: (doc: GeneratedDocument) => Promise<void>;
   addMasterOpd: (opd: Omit<MasterOpd, 'id'>) => void;
   updateMasterOpd: (id: string, opd: Omit<MasterOpd, 'id'>) => void;
@@ -630,7 +648,9 @@ interface ApipContextValue {
   restoreFullBackup: (rawData: Partial<PersistedState>) => void;
   getNextNomorRegister: () => string;
   openAssignmentForEdit: (id: string) => void;
-  openAssignmentInGenerator: (id: string) => void;
+  openAssignmentInGenerator: (id: string, tab?: 'usulan' | 'km24') => void;
+  openKmGenerator: (assignmentId?: string) => void;
+  openMasterDokumenTab: (tab: 'km' | 'usulan') => void;
   // Google Drive integration state & actions
   driveUser: User | null;
   driveConnected: boolean;
@@ -852,6 +872,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeRoute, setActiveRouteState] = useState<NavRoute>('dashboard');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(null);
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
+  const [generatorInitialTab, setGeneratorInitialTab] = useState<'usulan' | 'km24'>('usulan');
+  const [masterDokumenInitialTab, setMasterDokumenInitialTab] = useState<'km' | 'usulan'>('km');
   const [toast, setToast] = useState<{
     message: string;
     variant: 'success' | 'danger' | 'info';
@@ -2024,6 +2046,69 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [activeUser, appendAuditEntry, showToast]
   );
 
+  const buildKmTemplateConfig = useCallback((req: KmDocumentRequirement): DocumentTemplateConfig => {
+    const stageText =
+      req.stage === 'PERENCANAAN'
+        ? 'Tahap Perencanaan Pengawasan'
+        : req.stage === 'PELAKSANAAN'
+        ? 'Tahap Pelaksanaan Pengawasan'
+        : 'Tahap Pelaporan Pengawasan';
+    const hasCustomDocx = isDocxDataUrl(req.sampleTemplateDataUrl, req.sampleTemplateFileName);
+    const inspectionLabel =
+      !req.inspectionType || req.inspectionType === 'ALL'
+        ? 'Semua Jenis Pengawasan'
+        : req.inspectionType;
+    const versionTag = req.sampleTemplateFileName
+      ? `TPL-KM-${req.code} (Custom)`
+      : `TPL-KM-${req.code} v1.0`;
+
+    return {
+      index: 100 + (req.sortOrder || 1),
+      name: `${req.code} — ${req.name}`,
+      shortName: req.code,
+      subtitle: `${stageText} · ${req.categoryName || 'Kendali Mutu'} · ${inspectionLabel}`,
+      templateVersion: versionTag,
+      group: 'cyan',
+      enabled: true,
+      headerTitle: `${req.code} — ${req.name.toUpperCase()}`,
+      openingText:
+        req.description ||
+        `Dokumen standar Kendali Mutu (${req.code}) pada ${stageText} sesuai pedoman Inspektorat Daerah Kabupaten Sumedang.`,
+      closingNote:
+        'Dokumen ini disusun sebagai bagian dari Kendali Mutu Pengawasan Inspektorat Daerah Kabupaten Sumedang.',
+      customFileName: hasCustomDocx ? req.sampleTemplateFileName : undefined,
+      customFileDataUrl: hasCustomDocx ? req.sampleTemplateDataUrl : undefined,
+      sectionsTemplate: [
+        {
+          key: 'km_ringkasan',
+          label: `1. Identitas & Ketentuan Dokumen (${req.code})`,
+          content: `Kategori: ${req.categoryName || stageText}\nJenis Pengawasan: ${inspectionLabel}\nSifat Dokumen: ${
+            req.isMandatory ? 'Wajib (Mandatory)' : 'Opsional'
+          }\nStatus Reviu: ${
+            (req.requiresReview ?? true)
+              ? 'Memerlukan Reviu Pengendali Teknis / Mutu'
+              : 'Tanpa Reviu Berjenjang'
+          }\nStatus Persetujuan: ${
+            (req.requiresApproval ?? true) ? 'Memerlukan Persetujuan Pimpinan' : 'Otomatis'
+          }\nKetentuan Berkas: ${(req.allowedExtensions || []).join(', ').toUpperCase() || 'DOCX/PDF'} (Maks. ${req.maxFileSizeMb} MB)`,
+        },
+        {
+          key: 'km_uraian',
+          label: '2. Uraian Substansi / Kertas Kerja Dokumen',
+          content:
+            req.description ||
+            'Lengkapi uraian pelaksanaan, hasil pengujian/telaah, simpulan, serta referensi bukti dukung terkait pada penugasan ini.',
+        },
+        {
+          key: 'km_catatan',
+          label: '3. Catatan Pengendali Teknis & Pengendali Mutu',
+          content:
+            'Ruang catatan reviu berjenjang oleh Ketua Tim, Pengendali Teknis (Dalnis), dan Pengendali Mutu sebelum difinalkan pada Modul Kendali Mutu.',
+        },
+      ],
+    };
+  }, []);
+
   const generateDocument = useCallback(
     async (
       assignmentId: string,
@@ -2035,6 +2120,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const template = state.docTemplates.find((t) => t.index === docTypeIndex);
       if (!assignment || !template) return null;
 
+      const linkedPlan = state.ranwasItems.find((r) => r.convertedAssignmentId === assignmentId);
       const existingCount = state.documents.filter(
         (d) => d.assignmentId === assignmentId && d.docTypeIndex === docTypeIndex
       ).length;
@@ -2042,6 +2128,9 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const safeSlug = template.shortName.replace(/\s+/g, '_');
       const fileName = `${safeSlug}_${assignment.nomorRegister}_v${versionNum}.docx`;
       const folderPath = `${state.settings.autoArchiveDrivePath}/${assignment.tahunAnggaran}/${assignment.nomorRegister}/`;
+      const versionLabel = template.customFileName
+        ? `${template.templateVersion} (Custom)`
+        : template.templateVersion;
 
       let sizeLabel = '38 KB';
       let createdBlob: Blob | null = null;
@@ -2057,6 +2146,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
               masterPegawai: state.masterPegawai,
               masterPenanggungJawab: state.masterPenanggungJawab,
               reviewMode: reviewModeOverride || assignment.modeReviewSheet,
+              ranwasPlan: linkedPlan,
             }
           );
           sizeLabel = `${Math.max(12, Math.round(createdBlob.size / 1024))} KB`;
@@ -2094,7 +2184,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         docTypeIndex,
         docTypeName: template.name,
         fileName,
-        templateVersion: template.templateVersion,
+        templateVersion: versionLabel,
         generatedAt: formatNowTimestampId(),
         version: `v${versionNum}.0`,
         folderPath,
@@ -2108,7 +2198,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           category: 'Dokumen',
           action: 'Membuat Dokumen DOCX',
           targetRef: assignment.nomorRegister,
-          detail: `Dokumen ${template.name} (${fileName}) dibuat.`,
+          detail: `Dokumen ${template.name} (${fileName}) dibuat menggunakan template ${versionLabel}.`,
           irban: assignment.irban,
         }),
       }));
@@ -2124,6 +2214,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       state.documents,
       state.masterPegawai,
       state.masterPenanggungJawab,
+      state.ranwasItems,
       state.settings,
     ]
   );
@@ -2136,8 +2227,11 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const assignment = state.assignments.find((a) => a.id === assignmentId);
       if (!assignment) return 0;
 
+      const linkedPlan = state.ranwasItems.find((r) => r.convertedAssignmentId === assignmentId);
       const activeTemplates = state.docTemplates.filter((tpl) => tpl.enabled);
       const created: GeneratedDocument[] = [];
+      const zipEntries: Array<{ name: string; blob: Blob }> = [];
+
       for (const tpl of activeTemplates) {
         const existingCount = state.documents.filter(
           (d) => d.assignmentId === assignmentId && d.docTypeIndex === tpl.index
@@ -2146,6 +2240,23 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const safeSlug = tpl.shortName.replace(/\s+/g, '_');
         const fileName = `${safeSlug}_${assignment.nomorRegister}_v${versionNum}.docx`;
         const folderPath = `${state.settings.autoArchiveDrivePath}/${assignment.tahunAnggaran}/${assignment.nomorRegister}/`;
+        const versionLabel = tpl.customFileName
+          ? `${tpl.templateVersion} (Custom)`
+          : tpl.templateVersion;
+
+        let sizeLabel = `${32 + tpl.index * 2} KB`;
+        try {
+          const blob = await buildDocxBlob(assignment, tpl.name, state.settings, tpl, {
+            masterPegawai: state.masterPegawai,
+            masterPenanggungJawab: state.masterPenanggungJawab,
+            reviewMode: reviewModeOverride || assignment.modeReviewSheet,
+            ranwasPlan: linkedPlan,
+          });
+          sizeLabel = `${Math.max(12, Math.round(blob.size / 1024))} KB`;
+          zipEntries.push({ name: fileName, blob });
+        } catch {
+          // Continue registering remaining docs if a single file fails
+        }
 
         created.push({
           id: `doc-${Date.now()}-${tpl.index}-${Math.random().toString(36).slice(2, 5)}`,
@@ -2154,43 +2265,237 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           docTypeIndex: tpl.index,
           docTypeName: tpl.name,
           fileName,
-          templateVersion: tpl.templateVersion,
+          templateVersion: versionLabel,
           generatedAt: formatNowTimestampId(),
           version: `v${versionNum}.0`,
           folderPath,
-          sizeLabel: `${32 + tpl.index * 2} KB`,
+          sizeLabel,
         });
       }
 
-      // Download a master SP DOCX so the user receives a real file right away
-      try {
-        const spTpl = state.docTemplates.find((t) => t.index === 2);
-        await generateAndDownloadDocx(
-          assignment,
-          `Paket Dokumen Penugasan APIP (${activeTemplates.length} Dokumen)`,
-          `Paket_Lengkap_${assignment.nomorRegister}.docx`,
-          state.settings,
-          spTpl,
-          {
-            masterPegawai: state.masterPegawai,
-            masterPenanggungJawab: state.masterPenanggungJawab,
-            reviewMode: reviewModeOverride || assignment.modeReviewSheet,
-          }
-        );
-      } catch {
-        // Metadata still created
+      if (zipEntries.length > 0) {
+        try {
+          const zipBlob = await bundleBlobsAsZip(zipEntries);
+          triggerBlobDownload(zipBlob, `Paket_Dokumen_Usulan_${assignment.nomorRegister}.zip`);
+        } catch {
+          showToast('Gagal mengemas ZIP paket dokumen.', 'danger');
+        }
       }
 
       setState((prev) => ({
         ...prev,
         documents: [...created.reverse(), ...prev.documents],
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Dokumen',
+          action: 'Generate Massal Dokumen Usulan',
+          targetRef: assignment.nomorRegister,
+          detail: `${created.length} dokumen DOCX berhasil digenerate sesuai template Master Dokumen.`,
+          irban: assignment.irban,
+        }),
       }));
 
       return created.length;
     },
     [
+      appendAuditEntry,
+      showToast,
       state.assignments,
       state.docTemplates,
+      state.documents,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
+      state.ranwasItems,
+      state.settings,
+    ]
+  );
+
+  const generateKmDocx = useCallback(
+    async (
+      assignmentId: string,
+      req: KmDocumentRequirement
+    ): Promise<GeneratedDocument | null> => {
+      const assignment = state.assignments.find((a) => a.id === assignmentId);
+      if (!assignment) return null;
+
+      const kmIndex = 100 + (req.sortOrder || 1);
+      const docTypeName = `${req.code} — ${req.name}`;
+      const existingCount = state.documents.filter(
+        (d) =>
+          d.assignmentId === assignmentId &&
+          (d.docTypeName === docTypeName || d.docTypeIndex === kmIndex)
+      ).length;
+      const versionNum = existingCount + 1;
+      const safeCode = req.code.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileName = `${safeCode}_${assignment.nomorRegister}_v${versionNum}.docx`;
+      const folderPath = `${state.settings.autoArchiveDrivePath}/${assignment.tahunAnggaran}/${assignment.nomorRegister}/KM/`;
+      const kmTemplate = buildKmTemplateConfig(req);
+
+      let sizeLabel = '36 KB';
+      let createdBlob: Blob | null = null;
+      try {
+        createdBlob = await generateAndDownloadDocx(
+          assignment,
+          docTypeName,
+          fileName,
+          state.settings,
+          kmTemplate,
+          {
+            masterPegawai: state.masterPegawai,
+            masterPenanggungJawab: state.masterPenanggungJawab,
+            reviewMode: assignment.modeReviewSheet,
+            kmRequirement: req,
+          }
+        );
+        sizeLabel = `${Math.max(12, Math.round(createdBlob.size / 1024))} KB`;
+      } catch {
+        showToast('Gagal mengunduh file DOCX Kendali Mutu.', 'danger');
+      }
+
+      if (createdBlob && driveConnected && state.settings.gdriveAutoUpload) {
+        const token = await getAccessToken();
+        if (token) {
+          try {
+            const folder = await findOrCreateFolder(
+              token,
+              state.settings.gdriveFolderName || 'PENUGASAN_APIP_SUMEDANG'
+            );
+            await uploadBlobToDrive(
+              token,
+              createdBlob,
+              fileName,
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              folder.id
+            );
+          } catch {
+            // Best-effort Drive sync
+          }
+        }
+      }
+
+      const newDoc: GeneratedDocument = {
+        id: `doc-km-${Date.now()}-${req.sortOrder}`,
+        assignmentId,
+        nomorRegister: assignment.nomorRegister,
+        docTypeIndex: kmIndex,
+        docTypeName,
+        fileName,
+        templateVersion: kmTemplate.templateVersion,
+        generatedAt: formatNowTimestampId(),
+        version: `v${versionNum}.0`,
+        folderPath,
+        sizeLabel,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        documents: [newDoc, ...prev.documents],
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Dokumen',
+          action: 'Generate Dokumen KM (DOCX)',
+          targetRef: assignment.nomorRegister,
+          detail: `Dokumen Kendali Mutu ${docTypeName} (${fileName}) dibuat sesuai template ${kmTemplate.templateVersion}.`,
+          irban: assignment.irban,
+        }),
+      }));
+
+      return newDoc;
+    },
+    [
+      appendAuditEntry,
+      buildKmTemplateConfig,
+      driveConnected,
+      showToast,
+      state.assignments,
+      state.documents,
+      state.masterPegawai,
+      state.masterPenanggungJawab,
+      state.settings,
+    ]
+  );
+
+  const generateAllKmDocx = useCallback(
+    async (assignmentId: string, reqs: KmDocumentRequirement[]): Promise<number> => {
+      const assignment = state.assignments.find((a) => a.id === assignmentId);
+      if (!assignment || reqs.length === 0) return 0;
+
+      const sorted = [...reqs].sort((a, b) => a.sortOrder - b.sortOrder);
+      const created: GeneratedDocument[] = [];
+      const zipEntries: Array<{ name: string; blob: Blob }> = [];
+
+      for (const req of sorted) {
+        const kmIndex = 100 + (req.sortOrder || 1);
+        const docTypeName = `${req.code} — ${req.name}`;
+        const existingCount = state.documents.filter(
+          (d) =>
+            d.assignmentId === assignmentId &&
+            (d.docTypeName === docTypeName || d.docTypeIndex === kmIndex)
+        ).length;
+        const versionNum = existingCount + 1;
+        const safeCode = req.code.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const fileName = `${safeCode}_${assignment.nomorRegister}_v${versionNum}.docx`;
+        const folderPath = `${state.settings.autoArchiveDrivePath}/${assignment.tahunAnggaran}/${assignment.nomorRegister}/KM/`;
+        const kmTemplate = buildKmTemplateConfig(req);
+
+        let sizeLabel = '36 KB';
+        try {
+          const blob = await buildDocxBlob(assignment, docTypeName, state.settings, kmTemplate, {
+            masterPegawai: state.masterPegawai,
+            masterPenanggungJawab: state.masterPenanggungJawab,
+            reviewMode: assignment.modeReviewSheet,
+            kmRequirement: req,
+          });
+          sizeLabel = `${Math.max(12, Math.round(blob.size / 1024))} KB`;
+          zipEntries.push({ name: fileName, blob });
+        } catch {
+          // Continue registering remaining KM docs
+        }
+
+        created.push({
+          id: `doc-km-${Date.now()}-${req.sortOrder}-${Math.random().toString(36).slice(2, 5)}`,
+          assignmentId,
+          nomorRegister: assignment.nomorRegister,
+          docTypeIndex: kmIndex,
+          docTypeName,
+          fileName,
+          templateVersion: kmTemplate.templateVersion,
+          generatedAt: formatNowTimestampId(),
+          version: `v${versionNum}.0`,
+          folderPath,
+          sizeLabel,
+        });
+      }
+
+      if (zipEntries.length > 0) {
+        try {
+          const zipBlob = await bundleBlobsAsZip(zipEntries);
+          triggerBlobDownload(
+            zipBlob,
+            `Paket_Kendali_Mutu_${sorted.length}_Dokumen_${assignment.nomorRegister}.zip`
+          );
+        } catch {
+          showToast('Gagal mengemas ZIP paket dokumen Kendali Mutu.', 'danger');
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        documents: [...created.reverse(), ...prev.documents],
+        auditLogs: appendAuditEntry(prev, {
+          category: 'Dokumen',
+          action: 'Generate Massal Dokumen KM',
+          targetRef: assignment.nomorRegister,
+          detail: `${created.length} dokumen Kendali Mutu berhasil diregistrasi & dikemas dalam ZIP sesuai Master Dokumen.`,
+          irban: assignment.irban,
+        }),
+      }));
+
+      return created.length;
+    },
+    [
+      appendAuditEntry,
+      buildKmTemplateConfig,
+      showToast,
+      state.assignments,
       state.documents,
       state.masterPegawai,
       state.masterPenanggungJawab,
@@ -2205,20 +2510,40 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         showToast('Data penugasan sumber tidak ditemukan.', 'danger');
         return;
       }
-      const tpl = state.docTemplates.find((t) => t.index === doc.docTypeIndex);
+
+      const linkedPlan = state.ranwasItems.find((r) => r.convertedAssignmentId === doc.assignmentId);
+      let tpl = state.docTemplates.find((t) => t.index === doc.docTypeIndex);
+      let kmReq: KmDocumentRequirement | undefined;
+
+      if (!tpl && doc.docTypeIndex >= 100) {
+        kmReq = state.kmRequirements.find(
+          (r) =>
+            `${r.code} — ${r.name}` === doc.docTypeName ||
+            100 + (r.sortOrder || 1) === doc.docTypeIndex
+        );
+        if (kmReq) {
+          tpl = buildKmTemplateConfig(kmReq);
+        }
+      }
+
       await generateAndDownloadDocx(assignment, doc.docTypeName, doc.fileName, state.settings, tpl, {
         masterPegawai: state.masterPegawai,
         masterPenanggungJawab: state.masterPenanggungJawab,
         reviewMode: assignment.modeReviewSheet,
+        ranwasPlan: linkedPlan,
+        kmRequirement: kmReq,
       });
       showToast(`Mengunduh ${doc.fileName}...`, 'success');
     },
     [
+      buildKmTemplateConfig,
       showToast,
       state.assignments,
       state.docTemplates,
+      state.kmRequirements,
       state.masterPegawai,
       state.masterPenanggungJawab,
+      state.ranwasItems,
       state.settings,
     ]
   );
@@ -3172,16 +3497,26 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const matchedOpd = state.masterOpd.find(
         (o) => o.nama.toLowerCase() === plan.opdNama.toLowerCase()
       );
-      const opdTargets = [
-        {
-          id: `t-rw-${Date.now()}`,
-          kategoriEntitas: plan.kategoriEntitas || matchedOpd?.kategori || 'OPD',
-          opdName: plan.opdNama || plan.dpp.objekPengawasan || 'OPD Terkait',
-          auditiName: plan.pimpinanAuditi || matchedOpd?.pimpinan || '-',
-          tujuanSppd: plan.dpp.lokasi || plan.opdNama || 'Kabupaten Sumedang',
-          alamat: plan.alamatAuditi || matchedOpd?.alamat || 'Kabupaten Sumedang',
-        },
-      ];
+      const opdTargets: OpdTarget[] =
+        plan.opdTargets && plan.opdTargets.length > 0
+          ? plan.opdTargets.map((t, idx) => ({
+              id: t.id || `t-rw-${Date.now()}-${idx}`,
+              kategoriEntitas: t.kategoriEntitas || plan.kategoriEntitas || 'OPD',
+              opdName: t.opdName || plan.opdNama || 'OPD Terkait',
+              auditiName: t.auditiName || plan.pimpinanAuditi || '-',
+              tujuanSppd: t.tujuanSppd || plan.dpp.lokasi || t.opdName || 'Kabupaten Sumedang',
+              alamat: t.alamat || plan.alamatAuditi || 'Kabupaten Sumedang',
+            }))
+          : [
+              {
+                id: `t-rw-${Date.now()}`,
+                kategoriEntitas: plan.kategoriEntitas || matchedOpd?.kategori || 'OPD',
+                opdName: plan.opdNama || plan.dpp.objekPengawasan || 'OPD Terkait',
+                auditiName: plan.pimpinanAuditi || matchedOpd?.pimpinan || '-',
+                tujuanSppd: plan.dpp.lokasi || plan.opdNama || 'Kabupaten Sumedang',
+                alamat: plan.alamatAuditi || matchedOpd?.alamat || 'Kabupaten Sumedang',
+              },
+            ];
 
       const fallbackTeam = [];
       if (plan.dpp.susunanTim.length > 0) {
@@ -3250,7 +3585,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
           tanggalPengajuan: todayIso,
           hariKerja: computedDays,
           kodeAkunAnggaran: '5.1.02.04.01.0003',
-          alatAngkutan: 'Kendaraan Dinas / Roda Empat',
+          alatAngkutan: plan.dpp.alatAngkutan || 'Kendaraan Dinas',
           biayaEstimasi: plan.dpp.biayaOperasional || plan.pia.estimasiAnggaran || 0,
           status: submitDirectly ? 'Diajukan' : 'Draft',
           pengusulName: activeUser.name,
@@ -3979,7 +4314,7 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const openAssignmentInGenerator = useCallback(
-    (id: string) => {
+    (id: string, tab: 'usulan' | 'km24' = 'usulan') => {
       if (!canAccessRoute('generator')) {
         showToast(
           'Akses Generator Dokumen dibatasi sesuai Role & Hak Akses yang diatur Admin.',
@@ -3987,8 +4322,42 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         return;
       }
+      setGeneratorInitialTab(tab);
       setSelectedAssignmentId(id);
       setActiveRouteState('generator');
+    },
+    [canAccessRoute, showToast]
+  );
+
+  const openKmGenerator = useCallback(
+    (assignmentId?: string) => {
+      if (!canAccessRoute('generator')) {
+        showToast(
+          'Akses Generator Dokumen dibatasi sesuai Role & Hak Akses yang diatur Admin.',
+          'danger'
+        );
+        return;
+      }
+      setGeneratorInitialTab('km24');
+      if (assignmentId) {
+        setSelectedAssignmentId(assignmentId);
+      }
+      setActiveRouteState('generator');
+    },
+    [canAccessRoute, showToast]
+  );
+
+  const openMasterDokumenTab = useCallback(
+    (tab: 'km' | 'usulan') => {
+      if (!canAccessRoute('master-dokumen')) {
+        showToast(
+          'Akses Master Dokumen dibatasi sesuai Role & Hak Akses yang diatur Admin.',
+          'danger'
+        );
+        return;
+      }
+      setMasterDokumenInitialTab(tab);
+      setActiveRouteState('master-dokumen');
     },
     [canAccessRoute, showToast]
   );
@@ -5037,6 +5406,10 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSelectedAssignmentId,
     editingAssignmentId,
     setEditingAssignmentId,
+    generatorInitialTab,
+    setGeneratorInitialTab,
+    masterDokumenInitialTab,
+    setMasterDokumenInitialTab,
     tahunAnggaran: state.tahunAnggaran,
     setTahunAnggaran,
     activeUser,
@@ -5105,6 +5478,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateMonitoringProgress,
     generateDocument,
     generateAllDocuments,
+    generateKmDocx,
+    generateAllKmDocx,
     downloadDocument,
     addMasterOpd,
     updateMasterOpd,
@@ -5150,6 +5525,8 @@ export const ApipProvider: React.FC<{ children: React.ReactNode }> = ({ children
     getNextNomorRegister,
     openAssignmentForEdit,
     openAssignmentInGenerator,
+    openKmGenerator,
+    openMasterDokumenTab,
     driveUser,
     driveConnected,
     driveLoading,

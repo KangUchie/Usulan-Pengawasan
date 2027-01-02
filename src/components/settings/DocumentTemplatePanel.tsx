@@ -23,6 +23,7 @@ import {
 import { useApipStore } from '../../store/useApipStore';
 import { DocumentTemplateConfig, TemplateSectionDraft } from '../../types';
 import { generateAndDownloadDocx } from '../../utils/docxGenerator';
+import { isDocxDataUrl } from '../../utils/docxTemplateFiller';
 import { exportRanwasDocx } from '../../modules/ranwas/planningTemplates';
 import { requestAiDocDraft } from '../../utils/aiDraftClient';
 
@@ -43,6 +44,7 @@ export const DocumentTemplatePanel: React.FC<DocumentTemplatePanelProps> = ({
     resetDocTemplates,
     activeUser,
     setActiveRoute,
+    setGeneratorInitialTab,
     assignments,
     ranwasItems,
     masterPegawai,
@@ -248,7 +250,10 @@ export const DocumentTemplatePanel: React.FC<DocumentTemplatePanelProps> = ({
   };
 
   const handleDownloadSample = async (tpl: DocumentTemplateConfig) => {
-    if (tpl.index === 9 || tpl.index === 10) {
+    if (
+      (tpl.index === 9 || tpl.index === 10) &&
+      !isDocxDataUrl(tpl.customFileDataUrl, tpl.customFileName)
+    ) {
       const samplePlan = ranwasItems[0];
       if (samplePlan) {
         setBusyPreviewIdx(tpl.index);
@@ -339,7 +344,10 @@ export const DocumentTemplatePanel: React.FC<DocumentTemplatePanelProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setActiveRoute('generator')}
+              onClick={() => {
+                setGeneratorInitialTab('usulan');
+                setActiveRoute('generator');
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-primary text-primary bg-surface hover:bg-primary-container/30 font-label text-label-sm whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />

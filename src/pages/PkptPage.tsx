@@ -1,25 +1,26 @@
-import React, { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import React, { useMemo, useState } from 'react';
 import {
   BookOpenCheck,
   Building2,
   CalendarRange,
   CheckCircle2,
   Download,
-  Eye,
   FileSpreadsheet,
   Pencil,
   Plus,
   Search,
   Target,
-  Trash2,
-  Upload,
   Wallet,
   X,
 } from 'lucide-react';
-import { getTahunAnggaranOptions, useApipStore } from '../store/useApipStore';
+import { useApipStore } from '../store/useApipStore';
 import { PkptProgram, PkptStatus } from '../types';
 import { formatRupiah } from '../utils/dateUtils';
+import {
+  filterListByIrban,
+  normalizeIrbanName,
+  shouldFilterByIrban,
+} from '../utils/irbanFilter';
 
 const PKPT_STATUS_OPTIONS: PkptStatus[] = ['DRAFT', 'DITETAPKAN', 'BERJALAN', 'SELESAI'];
 
@@ -51,42 +52,25 @@ const PELAKSANA_PRESETS = [
   'Sekretariat',
 ];
 
-function normalizeStatus(raw: unknown): PkptStatus {
-  const s = String(raw || '').trim().toUpperCase();
-  if (s === 'DITETAPKAN' || s === 'BERJALAN' || s === 'SELESAI' || s === 'DRAFT') {
-    return s;
-  }
-  return 'DRAFT';
+function irbanCodeToPelaksanaPreset(irban?: string): string {
+  const norm = normalizeIrbanName(irban);
+  if (norm === 'irban i') return 'Irban Wilayah I';
+  if (norm === 'irban ii') return 'Irban Wilayah II';
+  if (norm === 'irban iii') return 'Irban Wilayah III';
+  if (norm === 'irban arb') return 'Irban Akuntabilitas & RB';
+  if (norm === 'irban khusus') return 'Irban Khusus';
+  if (norm === 'sekretariat') return 'Sekretariat';
+  return 'Irban Wilayah I';
 }
 
-function cleanCellText(raw: unknown): string {
-  const val = String(raw ?? '').trim();
-  if (val === "'-" || val === "'") return '-';
-  return val;
-}
-
-function parseNumberSafe(raw: unknown, fallback = 0): number {
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  const cleaned = String(raw ?? '').replace(/[^0-9.-]/g, '');
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function normalizeHeaderKey(key: string): string {
-  return key
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-const EMPTY_FORM = (defaultYear: number): Omit<PkptProgram, 'id'> => ({
+const EMPTY_FORM = (defaultYear: number, defaultPelaksana = 'Irban Wilayah I'): Omit<PkptProgram, 'id'> => ({
   kodeProgram: `PKPT-${defaultYear}-P01`,
   tahun: defaultYear,
   judulProgram: '',
   namaKegiatan: 'Penyelenggaraan Pengawasan Internal',
   namaSubKegiatan: '',
   namaAktivitas: '',
-  pelaksanaIrban: 'Irban Wilayah I',
+  pelaksanaIrban: defaultPelaksana,
   opdDiawasi: '',
   paguAnggaran: 0,
   rencanaObjek: 1,
@@ -101,15 +85,13 @@ export const PkptPage: React.FC = () => {
     pkptItems,
     addPkptItem,
     updatePkptItem,
-    deletePkptItem,
-    importPkptItems,
     tahunAnggaran,
-    settings,
     activeUser,
     hasPermission,
     showToast,
   } = useApipStore();
 
+  const isIrbanScoped = shouldFilterByIrban(activeUser.role) && Boolean(activeUser.irban);
   const canManagePkpt =
     activeUser.role === 'Admin' ||
     activeUser.role === 'Inspektur' ||
@@ -118,51 +100,46 @@ export const PkptPage: React.FC = () => {
     hasPermission('create_usulan');
 
   const [query, setQuery] = useState('');
-  const [yearFilter, setYearFilter] = useState<string>(() =>
-    pkptItems.some((item) => item.tahun === tahunAnggaran) ? String(tahunAnggaran) : 'ALL'
-  );
   const [irbanFilter, setIrbanFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const [detailItem, setDetailItem] = useState<PkptProgram | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<Omit<PkptProgram, 'id'>>(() => EMPTY_FORM(tahunAnggaran));
-  const [deleteTarget, setDeleteTarget] = useState<PkptProgram | null>(null);
+  const [form, setForm] = useState<Omit<PkptProgram, 'id'>>(() =>
+    EMPTY_FORM(tahunAnggaran, irbanCodeToPelaksanaPreset(activeUser.irban))
+  );
 
-  const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const availableYears = useMemo(() => {
-    const set = new Set<number>(getTahunAnggaranOptions(settings, tahunAnggaran));
-    pkptItems.forEach((p) => {
-      if (Number.isFinite(p.tahun)) set.add(p.tahun);
-    });
-    return Array.from(set).sort((a, b) => a - b);
-  }, [pkptItems, settings, tahunAnggaran]);
+  // Scoped strictly to Active Year and active Irban (except Admin & Inspektur)
+  const scopedPkptItems = useMemo(() => {
+    const activeYearItems = pkptItems.filter((item) => item.tahun === tahunAnggaran);
+    return filterListByIrban(activeYearItems, activeUser);
+  }, [pkptItems, tahunAnggaran, activeUser]);
 
   const pelaksanaOptions = useMemo(() => {
     const set = new Set<string>(PELAKSANA_PRESETS);
-    pkptItems.forEach((p) => {
+    scopedPkptItems.forEach((p) => {
       if (p.pelaksanaIrban.trim()) set.add(p.pelaksanaIrban.trim());
     });
     return Array.from(set);
-  }, [pkptItems]);
+  }, [scopedPkptItems]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return pkptItems.filter((item) => {
-      const matchYear = yearFilter === 'ALL' || item.tahun === Number(yearFilter);
-      const matchIrban = !irbanFilter || item.pelaksanaIrban === irbanFilter;
+    return scopedPkptItems.filter((item) => {
+      const matchIrban =
+        isIrbanScoped ||
+        !irbanFilter ||
+        normalizeIrbanName(item.pelaksanaIrban) === normalizeIrbanName(irbanFilter);
       const matchStatus = !statusFilter || item.status === statusFilter;
       const matchQuery =
         !q ||
         `${item.kodeProgram} ${item.judulProgram} ${item.namaKegiatan} ${item.namaSubKegiatan} ${item.namaAktivitas} ${item.pelaksanaIrban} ${item.opdDiawasi} ${item.dasarHukum} ${item.tujuanStrategis}`
           .toLowerCase()
           .includes(q);
-      return matchYear && matchIrban && matchStatus && matchQuery;
+      return matchIrban && matchStatus && matchQuery;
     });
-  }, [irbanFilter, pkptItems, query, statusFilter, yearFilter]);
+  }, [irbanFilter, isIrbanScoped, scopedPkptItems, query, statusFilter]);
 
   const summary = useMemo(() => {
     const totalProgram = filteredItems.length;
@@ -185,12 +162,14 @@ export const PkptPage: React.FC = () => {
   }, [filteredItems]);
 
   const openAddModal = () => {
-    const targetYear = yearFilter !== 'ALL' ? Number(yearFilter) : tahunAnggaran;
-    const nextNum = pkptItems.filter((p) => p.tahun === targetYear).length + 1;
+    const nextNum = pkptItems.filter((p) => p.tahun === tahunAnggaran).length + 1;
+    const defaultPel = isIrbanScoped
+      ? irbanCodeToPelaksanaPreset(activeUser.irban)
+      : 'Irban Wilayah I';
     setEditingId(null);
     setForm({
-      ...EMPTY_FORM(targetYear),
-      kodeProgram: `PKPT-${targetYear}-P${String(nextNum).padStart(2, '0')}`,
+      ...EMPTY_FORM(tahunAnggaran, defaultPel),
+      kodeProgram: `PKPT-${tahunAnggaran}-P${String(nextNum).padStart(2, '0')}`,
     });
     setFormOpen(true);
   };
@@ -199,12 +178,14 @@ export const PkptPage: React.FC = () => {
     setEditingId(item.id);
     setForm({
       kodeProgram: item.kodeProgram,
-      tahun: item.tahun,
+      tahun: tahunAnggaran,
       judulProgram: item.judulProgram,
       namaKegiatan: item.namaKegiatan,
       namaSubKegiatan: item.namaSubKegiatan,
       namaAktivitas: item.namaAktivitas,
-      pelaksanaIrban: item.pelaksanaIrban,
+      pelaksanaIrban: isIrbanScoped
+        ? irbanCodeToPelaksanaPreset(activeUser.irban)
+        : item.pelaksanaIrban,
       opdDiawasi: item.opdDiawasi,
       paguAnggaran: item.paguAnggaran,
       rencanaObjek: item.rencanaObjek,
@@ -224,12 +205,15 @@ export const PkptPage: React.FC = () => {
     }
     const cleanPayload: Omit<PkptProgram, 'id'> = {
       ...form,
+      tahun: tahunAnggaran,
       kodeProgram: form.kodeProgram.trim(),
       judulProgram: form.judulProgram.trim(),
       namaKegiatan: form.namaKegiatan.trim(),
       namaSubKegiatan: form.namaSubKegiatan.trim(),
       namaAktivitas: form.namaAktivitas.trim(),
-      pelaksanaIrban: form.pelaksanaIrban.trim() || 'Irban Wilayah I',
+      pelaksanaIrban: isIrbanScoped
+        ? irbanCodeToPelaksanaPreset(activeUser.irban)
+        : form.pelaksanaIrban.trim() || 'Irban Wilayah I',
       opdDiawasi: form.opdDiawasi.trim() || '-',
       paguAnggaran: Math.max(0, Number(form.paguAnggaran) || 0),
       rencanaObjek: Math.max(0, Math.trunc(Number(form.rencanaObjek) || 0)),
@@ -290,74 +274,12 @@ export const PkptPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `pkpt_inspektorat_sumedang_${yearFilter === 'ALL' ? 'semua' : yearFilter}.csv`;
+    link.download = `pkpt_inspektorat_sumedang_${tahunAnggaran}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    showToast(`Berhasil mengekspor ${filteredItems.length} program PKPT ke CSV.`, 'success');
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const firstSheet = wb.SheetNames[0];
-      if (!firstSheet) {
-        showToast('File tidak memiliki sheet data.', 'danger');
-        return;
-      }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], {
-        defval: '',
-      });
-      if (rawRows.length === 0) {
-        showToast('Tidak ditemukan baris data pada file yang diunggah.', 'danger');
-        return;
-      }
-
-      const parsed: Omit<PkptProgram, 'id'>[] = [];
-      rawRows.forEach((rawRow, idx) => {
-        const mapped: Record<string, unknown> = {};
-        Object.entries(rawRow).forEach(([k, v]) => {
-          mapped[normalizeHeaderKey(k)] = v;
-        });
-
-        const kodeProgram = cleanCellText(mapped.kodeprogram || mapped.kode || `PKPT-${tahunAnggaran}-P${idx + 1}`);
-        const judulProgram = cleanCellText(mapped.judulprogrampkpt || mapped.judulprogram || mapped.program);
-        if (!judulProgram || judulProgram === '-') return;
-
-        const tahun = parseNumberSafe(mapped.tahun, tahunAnggaran);
-        parsed.push({
-          kodeProgram,
-          tahun: tahun >= 2000 && tahun <= 2100 ? Math.trunc(tahun) : tahunAnggaran,
-          judulProgram,
-          namaKegiatan: cleanCellText(mapped.namakegiatan || mapped.kegiatan),
-          namaSubKegiatan: cleanCellText(mapped.namasubkegiatan || mapped.subkegiatan),
-          namaAktivitas: cleanCellText(mapped.namaaktivitas || mapped.aktivitas),
-          pelaksanaIrban: cleanCellText(mapped.pelaksanairban || mapped.pelaksana || mapped.irban) || 'Irban Wilayah I',
-          opdDiawasi: cleanCellText(mapped.perangkatdaerahopdyangdiawasi || mapped.opdyangdiawasi || mapped.opd) || '-',
-          paguAnggaran: Math.max(0, parseNumberSafe(mapped.alokasipaguanggaran || mapped.paguanggaran || mapped.pagu, 0)),
-          rencanaObjek: Math.max(0, Math.trunc(parseNumberSafe(mapped.rencanaobjek, 0))),
-          sptTerbit: Math.max(0, Math.trunc(parseNumberSafe(mapped.sptterbit, 0))),
-          dasarHukum: cleanCellText(mapped.dasarhukum),
-          tujuanStrategis: cleanCellText(mapped.tujuanstrategis),
-          status: normalizeStatus(mapped.status),
-        });
-      });
-
-      if (parsed.length === 0) {
-        showToast('Format kolom CSV/Excel PKPT tidak sesuai atau kosong.', 'danger');
-        return;
-      }
-      importPkptItems(parsed, importMode);
-      setYearFilter('ALL');
-    } catch (err) {
-      console.error('Import PKPT error:', err);
-      showToast('Gagal membaca file CSV/Excel PKPT.', 'danger');
-    }
+    showToast(`Berhasil mengekspor ${filteredItems.length} program PKPT TA ${tahunAnggaran} ke CSV.`, 'success');
   };
 
   return (
@@ -424,19 +346,19 @@ export const PkptPage: React.FC = () => {
           </div>
           <div className="min-w-0">
             <div className="font-label text-label-sm text-on-surface-variant uppercase">
-              Cakupan Tahun Data
+              Tahun Anggaran Aktif
             </div>
             <div className="font-headline text-headline-lg text-on-surface tabular-nums">
-              {yearFilter === 'ALL' ? 'Semua Tahun' : `TA ${yearFilter}`}
+              TA {tahunAnggaran}
             </div>
             <div className="font-body text-[12px] text-on-surface-variant tabular-nums">
-              TA Aktif Sistem: {tahunAnggaran}
+              {isIrbanScoped ? activeUser.irban : 'Seluruh Irban & Sekretariat'}
             </div>
           </div>
         </article>
       </section>
 
-      {/* Toolbar Filter, Impor/Ekspor & Tambah Program */}
+      {/* Toolbar Filter, Ekspor & Tambah Program */}
       <section
         aria-label="Filter dan kontrol modul PKPT"
         className="bg-surface rounded-lg border border-outline p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
@@ -458,33 +380,30 @@ export const PkptPage: React.FC = () => {
               />
             </div>
 
-            <select
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              aria-label="Filter tahun PKPT"
-              className="h-10 px-3 rounded border border-outline bg-surface text-on-surface font-body text-body-sm focus:border-primary tabular-nums"
-            >
-              <option value="ALL">Semua Tahun ({pkptItems.length})</option>
-              {availableYears.map((y) => (
-                <option key={y} value={String(y)}>
-                  Tahun {y} ({pkptItems.filter((p) => p.tahun === y).length})
-                </option>
-              ))}
-            </select>
+            <div className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm flex items-center gap-2 tabular-nums">
+              <CalendarRange className="w-4 h-4 text-primary shrink-0" aria-hidden={true} />
+              <span>TA Aktif: {tahunAnggaran}</span>
+            </div>
 
-            <select
-              value={irbanFilter}
-              onChange={(e) => setIrbanFilter(e.target.value)}
-              aria-label="Filter pelaksana Irban"
-              className="h-10 px-3 rounded border border-outline bg-surface text-on-surface font-body text-body-sm focus:border-primary"
-            >
-              <option value="">Semua Pelaksana (Irban)</option>
-              {pelaksanaOptions.map((pel) => (
-                <option key={pel} value={pel}>
-                  {pel}
-                </option>
-              ))}
-            </select>
+            {isIrbanScoped ? (
+              <div className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm flex items-center">
+                Wilayah: {activeUser.irban}
+              </div>
+            ) : (
+              <select
+                value={irbanFilter}
+                onChange={(e) => setIrbanFilter(e.target.value)}
+                aria-label="Filter pelaksana Irban"
+                className="h-10 px-3 rounded border border-outline bg-surface text-on-surface font-body text-body-sm focus:border-primary"
+              >
+                <option value="">Semua Pelaksana (Irban)</option>
+                {pelaksanaOptions.map((pel) => (
+                  <option key={pel} value={pel}>
+                    {pel}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <select
               value={statusFilter}
@@ -512,50 +431,21 @@ export const PkptPage: React.FC = () => {
             </button>
 
             {canManagePkpt && (
-              <>
-                <div className="inline-flex items-center rounded border border-outline bg-background h-10 overflow-hidden">
-                  <select
-                    value={importMode}
-                    onChange={(e) => setImportMode(e.target.value as 'append' | 'replace')}
-                    aria-label="Mode impor CSV PKPT"
-                    className="h-full px-2.5 bg-transparent border-r border-outline font-label text-[11px] text-on-surface-variant focus:outline-none"
-                  >
-                    <option value="append">Gabung</option>
-                    <option value="replace">Ganti Semua</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 h-full px-3 text-on-surface hover:bg-hover-tint font-label text-label-sm"
-                  >
-                    <Upload className="w-4 h-4 text-primary" aria-hidden={true} />
-                    <span>Impor CSV/Excel</span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".csv,.xlsx,.xls"
-                    onChange={handleImportFile}
-                    className="hidden"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-primary text-on-primary hover:opacity-95 font-label text-label-sm shadow-sm"
-                >
-                  <Plus className="w-4 h-4" aria-hidden={true} />
-                  <span>Tambah Program</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-primary text-on-primary hover:opacity-95 font-label text-label-sm shadow-sm"
+              >
+                <Plus className="w-4 h-4" aria-hidden={true} />
+                <span>Tambah Program</span>
+              </button>
             )}
           </div>
         </div>
 
         {/* Tabel Daftar Program PKPT */}
         <div className="overflow-x-auto rounded-md border border-outline">
-          <table className="w-full text-left border-collapse min-w-[1060px]">
+          <table className="w-full text-left border-collapse min-w-[980px]">
             <thead className="bg-navy-header text-on-navy-header">
               <tr>
                 <th scope="col" className="px-4 py-3 font-label text-label-sm uppercase">
@@ -579,30 +469,21 @@ export const PkptPage: React.FC = () => {
                 <th scope="col" className="px-4 py-3 font-label text-label-sm uppercase">
                   Status
                 </th>
-                <th scope="col" className="px-4 py-3 font-label text-label-sm uppercase text-right">
-                  Aksi
-                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline bg-surface">
               {filteredItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={7}
                     className="px-4 py-10 text-center font-body text-body-sm text-on-surface-variant"
                   >
                     <div className="flex flex-col items-center gap-2">
                       <FileSpreadsheet className="w-8 h-8 text-on-surface-variant/50" />
-                      <span>Tidak ada data program PKPT yang sesuai dengan filter saat ini.</span>
-                      {yearFilter !== 'ALL' && pkptItems.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setYearFilter('ALL')}
-                          className="font-label text-label-sm text-primary hover:underline"
-                        >
-                          Tampilkan seluruh tahun ({pkptItems.length} program)
-                        </button>
-                      )}
+                      <span>
+                        Tidak ada data program PKPT Tahun Anggaran {tahunAnggaran} yang sesuai dengan
+                        filter saat ini.
+                      </span>
                     </div>
                   </td>
                 </tr>
@@ -614,7 +495,12 @@ export const PkptPage: React.FC = () => {
                       ? Math.min(100, Math.round((item.sptTerbit / item.rencanaObjek) * 100))
                       : 0;
                   return (
-                    <tr key={item.id} className="hover:bg-hover-tint transition-colors align-top">
+                    <tr
+                      key={item.id}
+                      onClick={() => setDetailItem(item)}
+                      className="hover:bg-hover-tint transition-colors align-top cursor-pointer"
+                      title="Klik baris untuk melihat detail program PKPT"
+                    >
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <div className="font-mono text-mono-sm text-primary tabular-nums">
                           {item.kodeProgram}
@@ -663,41 +549,6 @@ export const PkptPage: React.FC = () => {
                         >
                           {statusCfg.label}
                         </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setDetailItem(item)}
-                            title="Lihat rincian dasar hukum & tujuan strategis"
-                            aria-label={`Detail ${item.kodeProgram}`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-primary hover:bg-primary-container"
-                          >
-                            <Eye className="w-4 h-4" aria-hidden={true} />
-                          </button>
-                          {canManagePkpt && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(item)}
-                                title="Edit program PKPT"
-                                aria-label={`Edit ${item.kodeProgram}`}
-                                className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-on-surface hover:bg-hover-tint"
-                              >
-                                <Pencil className="w-4 h-4" aria-hidden={true} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(item)}
-                                title="Hapus program PKPT"
-                                aria-label={`Hapus ${item.kodeProgram}`}
-                                className="inline-flex items-center justify-center w-8 h-8 rounded border border-outline text-danger hover:bg-danger-container"
-                              >
-                                <Trash2 className="w-4 h-4" aria-hidden={true} />
-                              </button>
-                            </>
-                          )}
-                        </div>
                       </td>
                     </tr>
                   );
@@ -880,16 +731,13 @@ export const PkptPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-label text-label-sm text-on-surface mb-1">
-                    Tahun *
+                    Tahun Aktif *
                   </label>
                   <input
                     type="number"
-                    required
-                    min={2020}
-                    max={2100}
-                    value={form.tahun}
-                    onChange={(e) => setForm((f) => ({ ...f, tahun: Number(e.target.value) }))}
-                    className="w-full h-10 px-3 rounded border border-outline bg-background text-on-surface tabular-nums"
+                    readOnly
+                    value={tahunAnggaran}
+                    className="w-full h-10 px-3 rounded border border-outline bg-surface-variant text-on-surface tabular-nums"
                   />
                 </div>
                 <div>
@@ -964,18 +812,29 @@ export const PkptPage: React.FC = () => {
                 <label className="block font-label text-label-sm text-on-surface mb-1">
                   Pelaksana (Irban)
                 </label>
-                <input
-                  type="text"
-                  list="pkpt-pelaksana-list"
-                  value={form.pelaksanaIrban}
-                  onChange={(e) => setForm((f) => ({ ...f, pelaksanaIrban: e.target.value }))}
-                  className="w-full h-10 px-3 rounded border border-outline bg-background text-on-surface"
-                />
-                <datalist id="pkpt-pelaksana-list">
-                  {pelaksanaOptions.map((pel) => (
-                    <option key={pel} value={pel} />
-                  ))}
-                </datalist>
+                {isIrbanScoped ? (
+                  <input
+                    type="text"
+                    readOnly
+                    value={form.pelaksanaIrban}
+                    className="w-full h-10 px-3 rounded border border-outline bg-surface-variant text-on-surface"
+                  />
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      list="pkpt-pelaksana-list"
+                      value={form.pelaksanaIrban}
+                      onChange={(e) => setForm((f) => ({ ...f, pelaksanaIrban: e.target.value }))}
+                      className="w-full h-10 px-3 rounded border border-outline bg-background text-on-surface"
+                    />
+                    <datalist id="pkpt-pelaksana-list">
+                      {pelaksanaOptions.map((pel) => (
+                        <option key={pel} value={pel} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
               </div>
               <div>
                 <label className="block font-label text-label-sm text-on-surface mb-1">
@@ -1073,43 +932,6 @@ export const PkptPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Modal Konfirmasi Hapus */}
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Konfirmasi hapus program PKPT"
-        >
-          <div className="w-full max-w-md rounded-lg bg-surface border border-outline shadow-xl p-6 space-y-4">
-            <h2 className="font-headline text-headline-md text-on-surface">Hapus Program PKPT?</h2>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              Anda yakin ingin menghapus <strong>{deleteTarget.kodeProgram}</strong> —{' '}
-              {deleteTarget.judulProgram}?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded border border-outline bg-surface text-on-surface font-label text-label-sm"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  deletePkptItem(deleteTarget.id);
-                  setDeleteTarget(null);
-                }}
-                className="px-4 py-2 rounded bg-danger text-on-danger font-label text-label-sm"
-              >
-                Hapus Program
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

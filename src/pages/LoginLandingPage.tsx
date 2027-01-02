@@ -87,16 +87,70 @@ const WORKFLOW_STEPS = [
   },
 ];
 
-const SUPERVISION_FLOW_STEPS: { label: string; isFinal?: boolean }[] = [
-  { label: 'PROGRAM PKPT' },
-  { label: 'RENCANA OBJEK' },
-  { label: 'PENUGASAN (SPT)' },
-  { label: 'KKA & PENGUJIAN' },
-  { label: 'BUKTI AUDIT' },
-  { label: 'TEMUAN' },
-  { label: 'REKOMENDASI' },
-  { label: 'TINDAK LANJUT' },
-  { label: 'LHP FINAL', isFinal: true },
+interface SupervisionStep {
+  number: string;
+  label: string;
+  title: string;
+  desc: string;
+  isFinal?: boolean;
+}
+
+const SUPERVISION_FLOW_STEPS: SupervisionStep[] = [
+  {
+    number: '01',
+    label: 'PROGRAM PKPT',
+    title: 'Penyusunan PKPT',
+    desc: 'Perencanaan Program Kerja Pengawasan Tahunan berbasis manajemen risiko.',
+  },
+  {
+    number: '02',
+    label: 'RENCANA OBJEK',
+    title: 'Rencana Objek',
+    desc: 'Penetapan sasaran objek pengawasan dan ruang lingkup pemeriksaan.',
+  },
+  {
+    number: '03',
+    label: 'PENUGASAN (SPT)',
+    title: 'Surat Perintah',
+    desc: 'Penerbitan Kartu Penugasan dan Surat Perintah Tugas resmi berjenjang.',
+  },
+  {
+    number: '04',
+    label: 'KKA & PENGUJIAN',
+    title: 'Pengujian & KKA',
+    desc: 'Penyusunan Kertas Kerja Audit dan pengujian substantif di lapangan.',
+  },
+  {
+    number: '05',
+    label: 'BUKTI AUDIT',
+    title: 'Bukti & Kendali Mutu',
+    desc: 'Pengumpulan bukti audit valid serta reviu Kendali Mutu (KM).',
+  },
+  {
+    number: '06',
+    label: 'TEMUAN',
+    title: 'Rumusan Temuan',
+    desc: 'Penyusunan lembar temuan hasil audit dan reviu berjenjang.',
+  },
+  {
+    number: '07',
+    label: 'REKOMENDASI',
+    title: 'Rekomendasi Perbaikan',
+    desc: 'Perumusan rekomendasi konstruktif bagi entitas auditi.',
+  },
+  {
+    number: '08',
+    label: 'TINDAK LANJUT',
+    title: 'Pemantauan Tindak Lanjut',
+    desc: 'Evaluasi dan monitoring pemenuhan tindak lanjut rekomendasi LHP.',
+  },
+  {
+    number: '09',
+    label: 'LHP FINAL',
+    title: 'Laporan Akhir (LHP)',
+    desc: 'Finalisasi dan pengarsipan Laporan Hasil Pengawasan (LHP) ber-BSrE.',
+    isFinal: true,
+  },
 ];
 
 function getRoleDisplayLabel(role: UserRole): string {
@@ -638,43 +692,81 @@ export const LoginLandingPage: React.FC = () => {
             <div
               role="region"
               aria-label="Alur Pengawasan dari Program PKPT hingga LHP Final"
-              className="rounded-xl bg-[#0B1220] border border-white/10 p-4 lg:p-5 overflow-x-auto shadow-sm"
+              className="rounded-2xl bg-gradient-to-br from-[#0B132B] via-[#1C2541] to-[#0B132B] border border-white/15 p-6 lg:p-8 overflow-x-auto shadow-xl"
             >
-              <ol className="flex items-center justify-between gap-2 min-w-max">
-                {SUPERVISION_FLOW_STEPS.map((item, idx) => (
-                  <React.Fragment key={item.label}>
-                    <li
-                      className={`px-3.5 py-2.5 rounded-lg border font-mono text-[12px] tracking-wider whitespace-nowrap select-none transition-colors ${
-                        item.isFinal
-                          ? 'bg-[#0D6EFD] border-[#3B82F6] text-white font-bold shadow-[0_0_20px_rgba(13,110,253,0.35)]'
-                          : 'bg-[#1D283A] border-[#334155] text-[#E2E8F0] font-medium'
+              <div className="min-w-max flex items-center justify-between gap-3 py-2">
+                {SUPERVISION_FLOW_STEPS.map((step, idx) => (
+                  <React.Fragment key={step.label}>
+                    <div
+                      className={`group relative flex flex-col items-center p-3 rounded-xl border transition-all duration-200 select-none ${
+                        step.isFinal
+                          ? 'bg-[#1565FF] border-[#3B82F6] text-white shadow-[0_0_25px_rgba(21,101,255,0.5)] scale-105'
+                          : 'bg-[#1E293B]/90 border-white/10 text-slate-200 hover:border-primary/50 hover:bg-[#1E293B]'
                       }`}
+                      style={{ minWidth: '130px', maxWidth: '150px' }}
                     >
-                      {item.label}
-                    </li>
+                      <div className="flex items-center justify-between w-full mb-1.5">
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                            step.isFinal
+                              ? 'bg-white/20 text-white font-bold'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {step.number}
+                        </span>
+                        {step.isFinal && (
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] font-bold tracking-wider text-center line-clamp-1 mb-1">
+                        {step.label}
+                      </span>
+                      <span className="font-body text-[11px] text-slate-300/80 text-center line-clamp-2 leading-tight">
+                        {step.title}
+                      </span>
+                    </div>
+
                     {idx < SUPERVISION_FLOW_STEPS.length - 1 && (
-                      <li aria-hidden="true" className="text-slate-300/80 shrink-0 px-0.5">
-                        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                      </li>
+                      <div aria-hidden="true" className="flex items-center justify-center px-1 text-slate-400 shrink-0">
+                        <div className="w-6 h-0.5 bg-gradient-to-r from-slate-600 to-slate-400 relative flex items-center justify-end">
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-300 -mr-1" />
+                        </div>
+                      </div>
                     )}
                   </React.Fragment>
                 ))}
-              </ol>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {WORKFLOW_STEPS.map((step) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-4">
+              {SUPERVISION_FLOW_STEPS.map((step) => (
                 <article
                   key={step.number}
-                  className="pt-5 border-t border-outline flex flex-col gap-2"
+                  className={`rounded-xl border p-5 flex flex-col gap-2.5 transition-shadow hover:shadow-md ${
+                    step.isFinal
+                      ? 'bg-primary-container/20 border-primary/40'
+                      : 'bg-surface border-outline'
+                  }`}
                 >
-                  <span className="font-mono text-[13px] font-semibold text-primary tabular-nums">
-                    {step.number}
-                  </span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[13px] font-bold text-primary tabular-nums">
+                      {step.number}.
+                    </span>
+                    <span
+                      className={`font-label text-[11px] px-2 py-0.5 rounded ${
+                        step.isFinal
+                          ? 'bg-primary text-on-primary font-bold'
+                          : 'bg-background text-on-surface-variant border border-outline'
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
                   <h3 className="font-headline text-[17px] font-bold text-on-surface">
                     {step.title}
                   </h3>
-                  <p className="text-[14px] leading-[1.6] text-on-surface-variant">{step.desc}</p>
+                  <p className="text-[13px] leading-[1.6] text-on-surface-variant">{step.desc}</p>
                 </article>
               ))}
             </div>

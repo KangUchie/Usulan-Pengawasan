@@ -197,15 +197,41 @@ app.post('/api/gemini/draft-doc', async (req, res) => {
       },
     });
 
-    const rawText = interaction.output_text?.trim() || '';
+    let rawText = interaction.output_text?.trim() || '';
+    if (!rawText && Array.isArray((interaction as { steps?: unknown[] }).steps)) {
+      const steps = (interaction as { steps?: Array<Record<string, unknown>> }).steps || [];
+      for (const step of steps) {
+        const content = step?.content;
+        if (typeof content === 'string' && content.trim()) {
+          rawText = content.trim();
+        } else if (Array.isArray(content)) {
+          const joined = content
+            .map((part) => {
+              if (typeof part === 'string') return part;
+              if (part && typeof part === 'object' && 'text' in part) {
+                return String((part as { text?: unknown }).text || '');
+              }
+              return '';
+            })
+            .join('')
+            .trim();
+          if (joined) rawText = joined;
+        }
+      }
+    }
     if (!rawText) {
       res.status(502).json({ error: 'Model AI tidak mengembalikan konten. Silakan coba lagi.' });
       return;
     }
 
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+
     let parsed: unknown;
     try {
-      parsed = JSON.parse(rawText);
+      parsed = JSON.parse(cleanedJson);
     } catch {
       res.status(502).json({ error: 'Format respons AI tidak valid. Silakan coba ulang.' });
       return;

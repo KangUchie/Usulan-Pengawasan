@@ -6,22 +6,31 @@ import { getSpDeadlineInfo, SP_EXPIRING_SOON_DAYS } from '../utils/spDeadline';
 import { SpDeadlineBadge } from '../components/SpDeadlineBadge';
 import { StatusBadge } from '../components/StatusBadge';
 import { IRBAN_OPTIONS } from '../types';
+import { filterListByIrban, getScopedIrbanForUser } from '../utils/irbanFilter';
 
 export const MonitoringPage: React.FC = () => {
-  const { assignments, updateMonitoringProgress, hasPermission } = useApipStore();
+  const { activeUser, assignments, updateMonitoringProgress, hasPermission } = useApipStore();
   const canUpdate = hasPermission('manage_monitoring');
+  const scopedIrban = getScopedIrbanForUser(activeUser);
 
   const [irbanFilter, setIrbanFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [deadlineOnly, setDeadlineOnly] = useState(false);
   const [query, setQuery] = useState('');
 
+  const effectiveIrbanFilter = scopedIrban || irbanFilter;
+
+  const scopedAssignments = useMemo(
+    () => filterListByIrban(assignments, activeUser),
+    [assignments, activeUser]
+  );
+
   const allMonitored = useMemo(
     () =>
-      assignments.filter((a) =>
+      scopedAssignments.filter((a) =>
         ['Diterbitkan', 'Disetujui', 'Menunggu Persetujuan', 'Selesai'].includes(a.status)
       ),
-    [assignments]
+    [scopedAssignments]
   );
 
   const alertCount = useMemo(
@@ -32,7 +41,7 @@ export const MonitoringPage: React.FC = () => {
   const monitored = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allMonitored.filter((a) => {
-      if (irbanFilter !== 'ALL' && a.irban !== irbanFilter) return false;
+      if (effectiveIrbanFilter !== 'ALL' && a.irban !== effectiveIrbanFilter) return false;
       if (statusFilter !== 'ALL' && a.status !== statusFilter) return false;
       if (deadlineOnly && !getSpDeadlineInfo(a)) return false;
       if (!q) return true;
@@ -42,7 +51,7 @@ export const MonitoringPage: React.FC = () => {
         .toLowerCase()
         .includes(q);
     });
-  }, [allMonitored, deadlineOnly, irbanFilter, query, statusFilter]);
+  }, [allMonitored, deadlineOnly, effectiveIrbanFilter, query, statusFilter]);
 
   const avgProgress = useMemo(() => {
     if (monitored.length === 0) return 0;
@@ -68,7 +77,7 @@ export const MonitoringPage: React.FC = () => {
           </div>
           <div>
             <div className="font-label text-label-sm text-on-surface-variant uppercase">
-              Penugasan Dipantau {irbanFilter !== 'ALL' ? `(${irbanFilter})` : ''}
+              Penugasan Dipantau {effectiveIrbanFilter !== 'ALL' ? `(${effectiveIrbanFilter})` : ''}
             </div>
             <div className="font-headline text-headline-lg text-on-surface tabular-nums">
               {monitored.length} Aktif
@@ -153,13 +162,14 @@ export const MonitoringPage: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <Filter className="w-4 h-4 text-on-surface-variant shrink-0" />
               <select
-                value={irbanFilter}
+                value={effectiveIrbanFilter}
+                disabled={Boolean(scopedIrban)}
                 onChange={(e) => setIrbanFilter(e.target.value)}
                 aria-label="Filter Penanggung Jawab (Irban)"
-                className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm focus:border-primary focus:outline-none"
+                className="h-10 px-3 rounded border border-outline bg-background text-on-surface font-label text-label-sm focus:border-primary focus:outline-none disabled:opacity-75"
               >
-                <option value="ALL">Semua Irban ({irbanCounts.ALL})</option>
-                {IRBAN_OPTIONS.map((irban) => (
+                {!scopedIrban && <option value="ALL">Semua Irban ({irbanCounts.ALL})</option>}
+                {(scopedIrban ? [scopedIrban] : IRBAN_OPTIONS).map((irban) => (
                   <option key={irban} value={irban}>
                     {irban} ({irbanCounts[irban] || 0})
                   </option>
@@ -183,38 +193,40 @@ export const MonitoringPage: React.FC = () => {
         </header>
 
         {/* Tombol Cepat Penanggung Jawab (Irban) */}
-        <div className="flex flex-wrap items-center gap-1.5 pb-1">
-          <button
-            type="button"
-            onClick={() => setIrbanFilter('ALL')}
-            className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
-              irbanFilter === 'ALL'
-                ? 'bg-primary text-on-primary border-primary'
-                : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
-            }`}
-          >
-            Semua Irban ({irbanCounts.ALL})
-          </button>
-          {IRBAN_OPTIONS.map((irban) => (
+        {!scopedIrban && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
             <button
-              key={irban}
               type="button"
-              onClick={() => setIrbanFilter(irban)}
+              onClick={() => setIrbanFilter('ALL')}
               className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
-                irbanFilter === irban
+                irbanFilter === 'ALL'
                   ? 'bg-primary text-on-primary border-primary'
                   : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
               }`}
             >
-              {irban} ({irbanCounts[irban] || 0})
+              Semua Irban ({irbanCounts.ALL})
             </button>
-          ))}
-        </div>
+            {IRBAN_OPTIONS.map((irban) => (
+              <button
+                key={irban}
+                type="button"
+                onClick={() => setIrbanFilter(irban)}
+                className={`px-3 py-1.5 rounded font-label text-[12px] border transition-colors ${
+                  irbanFilter === irban
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-background text-on-surface-variant border-outline hover:bg-hover-tint'
+                }`}
+              >
+                {irban} ({irbanCounts[irban] || 0})
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="divide-y divide-outline border border-outline rounded-md overflow-hidden">
           {monitored.length === 0 ? (
             <div className="p-10 text-center font-body text-body-sm text-on-surface-variant">
-              Tidak ada penugasan yang dipantau untuk filter Penanggung Jawab ({irbanFilter}) saat
+              Tidak ada penugasan yang dipantau untuk filter Penanggung Jawab ({effectiveIrbanFilter}) saat
               ini.
             </div>
           ) : (

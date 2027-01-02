@@ -20,11 +20,13 @@ import {
   AuditiCategory,
   IRBAN_OPTIONS,
   IrbanCode,
+  OpdTarget,
   PkptProgram,
   RanwasPlan,
   RanwasStatus,
 } from '../types';
 import { formatRupiah } from '../utils/dateUtils';
+import { filterListByIrban, shouldFilterByIrban } from '../utils/irbanFilter';
 import {
   computeRanwasChecklist,
   RANWAS_STATUS_META,
@@ -78,6 +80,7 @@ export const RanwasPage: React.FC = () => {
   } = useApipStore();
 
   const isAdmin = activeUser.role === 'Admin';
+  const isIrbanScoped = shouldFilterByIrban(activeUser.role) && Boolean(activeUser.irban);
   const [selectedYear, setSelectedYear] = useState<string>(String(tahunAnggaran));
   const [irbanFilter, setIrbanFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
@@ -97,27 +100,33 @@ export const RanwasPage: React.FC = () => {
 
   const effectiveYearFilter = isAdmin ? selectedYear : String(tahunAnggaran);
 
+  const scopedPlans = useMemo(
+    () => filterListByIrban(ranwasItems, activeUser),
+    [ranwasItems, activeUser]
+  );
+
   const yearOptions = useMemo(() => {
     const set = new Set<number>(getTahunAnggaranOptions(settings, tahunAnggaran));
-    ranwasItems.forEach((r) => set.add(r.tahun));
+    scopedPlans.forEach((r) => set.add(r.tahun));
     return Array.from(set).sort((a, b) => a - b);
-  }, [ranwasItems, settings, tahunAnggaran]);
+  }, [scopedPlans, settings, tahunAnggaran]);
 
   const filteredPlans = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ranwasItems.filter((plan) => {
+    return scopedPlans.filter((plan) => {
       const matchYear =
         effectiveYearFilter === 'ALL' || plan.tahun === Number(effectiveYearFilter);
-      const matchIrban = !irbanFilter || plan.irban === irbanFilter;
+      const matchIrban = isIrbanScoped || !irbanFilter || plan.irban === irbanFilter;
       const matchStatus = !statusFilter || plan.status === statusFilter;
+      const targetsText = (plan.opdTargets || []).map((t) => t.opdName).join(' ');
       const matchQuery =
         !q ||
-        `${plan.kodeRanwas} ${plan.judul} ${plan.opdNama} ${plan.pkptKode || ''} ${plan.jenisPenugasan} ${plan.irban}`
+        `${plan.kodeRanwas} ${plan.judul} ${plan.opdNama} ${targetsText} ${plan.pkptKode || ''} ${plan.jenisPenugasan} ${plan.irban}`
           .toLowerCase()
           .includes(q);
       return matchYear && matchIrban && matchStatus && matchQuery;
     });
-  }, [effectiveYearFilter, irbanFilter, query, ranwasItems, statusFilter]);
+  }, [effectiveYearFilter, irbanFilter, isIrbanScoped, query, scopedPlans, statusFilter]);
 
   const kpis = useMemo(() => {
     const total = filteredPlans.length;
@@ -134,9 +143,14 @@ export const RanwasPage: React.FC = () => {
   }, [filteredPlans]);
 
   const activePlan = useMemo(
-    () => ranwasItems.find((p) => p.id === activePlanId) || null,
-    [activePlanId, ranwasItems]
+    () => scopedPlans.find((p) => p.id === activePlanId) || null,
+    [activePlanId, scopedPlans]
   );
+
+  const scopedPkptOptions = useMemo(() => {
+    const byYear = isAdmin ? pkptItems : pkptItems.filter((p) => p.tahun === tahunAnggaran);
+    return filterListByIrban(byYear, activeUser);
+  }, [pkptItems, tahunAnggaran, isAdmin, activeUser]);
 
   // Registration modal form state
   const [selectedPkptId, setSelectedPkptId] = useState('');
@@ -150,6 +164,7 @@ export const RanwasPage: React.FC = () => {
   const [formOpdNama, setFormOpdNama] = useState('');
   const [formPimpinan, setFormPimpinan] = useState('');
   const [formAlamat, setFormAlamat] = useState('');
+  const [formExtraTargets, setFormExtraTargets] = useState<OpdTarget[]>([]);
   const [formDasar, setFormDasar] = useState('');
   const [formSasaran, setFormSasaran] = useState('');
   const [formHari, setFormHari] = useState<number>(10);
@@ -175,6 +190,7 @@ export const RanwasPage: React.FC = () => {
     setFormOpdNama('');
     setFormPimpinan('');
     setFormAlamat('');
+    setFormExtraTargets([]);
     setFormDasar(
       (settings.dasarSpList || []).find((d) => d.aktif && d.tahunAnggaran === tahunAnggaran)
         ?.uraian || `Program Kerja Pengawasan Tahunan (PKPT) Tahun Anggaran ${tahunAnggaran}`
@@ -187,17 +203,63 @@ export const RanwasPage: React.FC = () => {
     setCreateModalOpen(true);
   };
 
+  const handleAddTargetToModal = () => {
+    const nama = formOpdNama.trim();
+    if (!nama) {
+      showToast('Pilih atau ketik nama Objek Sasaran terlebih dahulu.', 'danger');
+      return;
+    }
+    if (formExtraTargets.some((t) => t.opdName.toLowerCase() === nama.toLowerCase())) {
+      showToast(`Objek Sasaran "${nama}" sudah ditambahkan.`, 'info');
+      return;
+    }
+    const matchedOpd = masterOpd.find((o) => o.nama.toLowerCase() === nama.toLowerCase());
+    setFormExtraTargets((prev) => [
+      ...prev,
+      {
+        id: `tgt-rw-${Date.now()}-${prev.length + 1}`,
+        kategoriEntitas: formKategori,
+        opdName: nama,
+        auditiName: formPimpinan.trim() || matchedOpd?.pimpinan || '-',
+        tujuanSppd: nama,
+        alamat: formAlamat.trim() || matchedOpd?.alamat || 'Kabupaten Sumedang',
+      },
+    ]);
+    setFormOpdNama('');
+    setFormPimpinan('');
+    setFormAlamat('');
+  };
+
   const handleSelectPkpt = (pkptId: string) => {
     setSelectedPkptId(pkptId);
     const found: PkptProgram | undefined = pkptItems.find((p) => p.id === pkptId);
     if (!found) return;
     setFormJudul(found.namaAktivitas || found.judulProgram);
-    setFormIrban(mapPelaksanaToIrban(found.pelaksanaIrban));
-    const firstOpd = found.opdDiawasi.split(';')[0].trim();
-    if (firstOpd && firstOpd !== '-') {
-      const matchedOpd = masterOpd.find(
-        (o) => o.nama.toLowerCase() === firstOpd.toLowerCase()
-      );
+    if (isAdmin || !activeUser.irban) {
+      setFormIrban(mapPelaksanaToIrban(found.pelaksanaIrban));
+    }
+    const rawOpds = found.opdDiawasi
+      .split(';')
+      .map((s) => s.trim())
+      .filter((s) => s && s !== '-');
+    if (rawOpds.length > 1) {
+      const builtTargets: OpdTarget[] = rawOpds.map((opdName, idx) => {
+        const m = masterOpd.find((o) => o.nama.toLowerCase() === opdName.toLowerCase());
+        return {
+          id: `tgt-pkpt-${Date.now()}-${idx}`,
+          kategoriEntitas: m?.kategori || 'OPD',
+          opdName: m?.nama || opdName,
+          auditiName: m?.pimpinan || '-',
+          tujuanSppd: m?.nama || opdName,
+          alamat: m?.alamat || 'Kabupaten Sumedang',
+        };
+      });
+      setFormExtraTargets(builtTargets);
+      setFormOpdNama('');
+    } else if (rawOpds.length === 1) {
+      const firstOpd = rawOpds[0];
+      const matchedOpd = masterOpd.find((o) => o.nama.toLowerCase() === firstOpd.toLowerCase());
+      setFormExtraTargets([]);
       if (matchedOpd) {
         setFormKategori(matchedOpd.kategori);
         setFormOpdNama(matchedOpd.nama);
@@ -216,8 +278,27 @@ export const RanwasPage: React.FC = () => {
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formJudul.trim() || !formOpdNama.trim()) {
-      showToast('Judul Pengawasan dan Objek Auditi wajib diisi.', 'danger');
+    const combinedTargets: OpdTarget[] = [...formExtraTargets];
+    if (formOpdNama.trim()) {
+      const exists = combinedTargets.some(
+        (t) => t.opdName.toLowerCase() === formOpdNama.trim().toLowerCase()
+      );
+      if (!exists) {
+        const m = masterOpd.find(
+          (o) => o.nama.toLowerCase() === formOpdNama.trim().toLowerCase()
+        );
+        combinedTargets.push({
+          id: `tgt-rw-${Date.now()}`,
+          kategoriEntitas: formKategori,
+          opdName: formOpdNama.trim(),
+          auditiName: formPimpinan.trim() || m?.pimpinan || '-',
+          tujuanSppd: formOpdNama.trim(),
+          alamat: formAlamat.trim() || m?.alamat || 'Kabupaten Sumedang',
+        });
+      }
+    }
+    if (!formJudul.trim() || combinedTargets.length === 0) {
+      showToast('Judul Pengawasan dan minimal 1 Objek Auditi wajib diisi.', 'danger');
       return;
     }
     if (formDikecualikan && !formAlasanPengecualian.trim()) {
@@ -225,11 +306,14 @@ export const RanwasPage: React.FC = () => {
       return;
     }
 
+    const joinedOpdNama = combinedTargets.map((t) => t.opdName).join(', ');
+    const primaryTarget = combinedTargets[0];
+    const effectiveIrban = !isAdmin && activeUser.irban ? activeUser.irban : formIrban;
     const linkedPkpt = pkptItems.find((p) => p.id === selectedPkptId);
     const kodeRanwas = makeNextRanwasCode(ranwasItems, formTahun);
     const seqNum = kodeRanwas.split('-')[2] || '001';
     const irbanPj = masterPenanggungJawab.find(
-      (pj) => pj.aktif && pj.nama.toLowerCase() === formIrban.toLowerCase()
+      (pj) => pj.aktif && pj.nama.toLowerCase() === effectiveIrban.toLowerCase()
     );
     const defaultKt =
       masterPegawai.find((p) => p.aktif && p.jabatan.toLowerCase().includes('muda'))?.nama ||
@@ -246,11 +330,12 @@ export const RanwasPage: React.FC = () => {
       pkptKode: linkedPkpt?.kodeProgram,
       judul: formJudul.trim(),
       jenisPenugasan: formJenis,
-      irban: formIrban,
-      kategoriEntitas: formKategori,
-      opdNama: formOpdNama.trim(),
-      pimpinanAuditi: formPimpinan.trim() || '-',
-      alamatAuditi: formAlamat.trim() || 'Kabupaten Sumedang',
+      irban: effectiveIrban,
+      kategoriEntitas: primaryTarget.kategoriEntitas || formKategori,
+      opdNama: joinedOpdNama,
+      opdTargets: combinedTargets,
+      pimpinanAuditi: primaryTarget.auditiName || '-',
+      alamatAuditi: primaryTarget.alamat || 'Kabupaten Sumedang',
       penanggungJawab: settings.inspekturNama,
       pengendaliTeknis: irbanPj?.pejabatNama || '-',
       ketuaTim: defaultKt,
@@ -276,14 +361,15 @@ export const RanwasPage: React.FC = () => {
         nomorDpp: `DPP/${settings.kodeKlasifikasiSp || '700.1'}/${seqNum}/ITDA/${formTahun}`,
         dasarPenugasan: formDasar.trim(),
         tujuanPengawasan: formSasaran.trim(),
-        objekPengawasan: formOpdNama.trim(),
-        lokasi: formAlamat.trim() || 'Kabupaten Sumedang',
+        objekPengawasan: joinedOpdNama,
+        lokasi: primaryTarget.alamat || 'Kabupaten Sumedang',
         periodeMulai: todayIso,
         periodeSelesai: endIso,
         susunanTim: [],
         biayaOperasional: formBiaya,
         versiRevisi: 1,
         catatanRevisi: 'Draft awal DPP',
+        alatAngkutan: 'Kendaraan Dinas',
       },
       programKerja: [],
       reviewNotes: [],
@@ -575,19 +661,25 @@ export const RanwasPage: React.FC = () => {
         </div>
 
         <div className="md:col-span-2">
-          <select
-            value={irbanFilter}
-            onChange={(e) => setIrbanFilter(e.target.value)}
-            aria-label="Filter Wilayah Irban"
-            className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
-          >
-            <option value="">Semua Wilayah</option>
-            {IRBAN_OPTIONS.map((ir) => (
-              <option key={ir} value={ir}>
-                {ir}
-              </option>
-            ))}
-          </select>
+          {isIrbanScoped ? (
+            <div className="rounded-lg border border-outline bg-background px-3 py-2 font-label text-label-sm text-on-surface truncate">
+              Wilayah: {activeUser.irban}
+            </div>
+          ) : (
+            <select
+              value={irbanFilter}
+              onChange={(e) => setIrbanFilter(e.target.value)}
+              aria-label="Filter Wilayah Irban"
+              className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+            >
+              <option value="">Seluruh Wilayah</option>
+              {IRBAN_OPTIONS.map((ir) => (
+                <option key={ir} value={ir}>
+                  {ir}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="md:col-span-3">
@@ -734,7 +826,7 @@ export const RanwasPage: React.FC = () => {
                             <FolderOpen className="w-3.5 h-3.5" aria-hidden={true} />
                             Buka
                           </button>
-                          {plan.status !== 'TERBIT_SPT' && (
+                          {isAdmin && plan.status !== 'TERBIT_SPT' && (
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(plan)}
@@ -799,7 +891,7 @@ export const RanwasPage: React.FC = () => {
                   className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
                 >
                   <option value="">-- Penugasan Mandiri / Non-PKPT --</option>
-                  {pkptItems.map((p) => (
+                  {scopedPkptOptions.map((p) => (
                     <option key={p.id} value={p.id}>
                       [{p.kodeProgram} · TA {p.tahun}] {p.namaAktivitas || p.judulProgram}
                     </option>
@@ -857,17 +949,26 @@ export const RanwasPage: React.FC = () => {
                   <label className="block font-label text-label-sm text-on-surface mb-1">
                     Wilayah Pelaksana (Irban)
                   </label>
-                  <select
-                    value={formIrban}
-                    onChange={(e) => setFormIrban(e.target.value as IrbanCode)}
-                    className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
-                  >
-                    {IRBAN_OPTIONS.map((ir) => (
-                      <option key={ir} value={ir}>
-                        {ir}
-                      </option>
-                    ))}
-                  </select>
+                  {!isAdmin && activeUser.irban ? (
+                    <input
+                      type="text"
+                      readOnly
+                      value={activeUser.irban}
+                      className="w-full rounded-lg border border-outline bg-surface-variant px-3 py-2 font-body text-body-sm text-on-surface"
+                    />
+                  ) : (
+                    <select
+                      value={formIrban}
+                      onChange={(e) => setFormIrban(e.target.value as IrbanCode)}
+                      className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+                    >
+                      {IRBAN_OPTIONS.map((ir) => (
+                        <option key={ir} value={ir}>
+                          {ir}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -910,24 +1011,34 @@ export const RanwasPage: React.FC = () => {
                   <label className="block font-label text-label-sm text-on-surface mb-1">
                     Objek Sasaran ({formKategori}) <span className="text-danger">*</span>
                   </label>
-                  <input
-                    list="ranwas-opd-list"
-                    required
-                    value={formOpdNama}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setFormOpdNama(val);
-                      const found = opdByCategory.find(
-                        (o) => o.nama.toLowerCase() === val.toLowerCase()
-                      );
-                      if (found) {
-                        setFormPimpinan(found.pimpinan);
-                        setFormAlamat(found.alamat);
-                      }
-                    }}
-                    placeholder={`Ketik atau pilih ${formKategori}...`}
-                    className="w-full rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      list="ranwas-opd-list"
+                      required={formExtraTargets.length === 0}
+                      value={formOpdNama}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormOpdNama(val);
+                        const found = opdByCategory.find(
+                          (o) => o.nama.toLowerCase() === val.toLowerCase()
+                        );
+                        if (found) {
+                          setFormPimpinan(found.pimpinan);
+                          setFormAlamat(found.alamat);
+                        }
+                      }}
+                      placeholder={`Ketik atau pilih ${formKategori}...`}
+                      className="flex-1 rounded-lg border border-outline bg-background px-3 py-2 font-body text-body-sm text-on-surface"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddTargetToModal}
+                      title="Tambahkan ke daftar objek sasaran (untuk > 1 objek)"
+                      className="px-3 py-2 rounded-lg border border-outline bg-surface text-primary hover:bg-hover-tint font-label text-label-xs whitespace-nowrap"
+                    >
+                      + Tambah
+                    </button>
+                  </div>
                   <datalist id="ranwas-opd-list">
                     {opdByCategory.map((o) => (
                       <option key={o.id} value={o.nama} />
@@ -935,6 +1046,36 @@ export const RanwasPage: React.FC = () => {
                   </datalist>
                 </div>
               </div>
+
+              {formExtraTargets.length > 0 && (
+                <div className="rounded-lg border border-outline bg-background p-3 space-y-1.5">
+                  <div className="font-label text-label-xs text-on-surface-variant uppercase">
+                    Daftar Objek Sasaran Terpilih ({formExtraTargets.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {formExtraTargets.map((tgt) => (
+                      <span
+                        key={tgt.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-outline bg-surface text-xs text-on-surface"
+                      >
+                        <span>
+                          [{tgt.kategoriEntitas}] {tgt.opdName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormExtraTargets((prev) => prev.filter((item) => item.id !== tgt.id))
+                          }
+                          aria-label={`Hapus ${tgt.opdName}`}
+                          className="text-danger hover:opacity-80"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>

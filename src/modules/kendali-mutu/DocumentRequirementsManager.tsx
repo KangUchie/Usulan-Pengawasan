@@ -82,6 +82,7 @@ interface DocumentRequirementsManagerProps {
   onDelete?: (id: string) => void;
   onExportExcel?: () => void;
   onOpenKm?: () => void;
+  onOpenGenerator?: () => void;
   onNotify?: (message: string, type?: 'success' | 'info' | 'danger') => void;
   uploadedByLabel?: string;
 }
@@ -122,6 +123,7 @@ export const DocumentRequirementsManager: React.FC<DocumentRequirementsManagerPr
   onDelete,
   onExportExcel,
   onOpenKm,
+  onOpenGenerator,
   onNotify,
   uploadedByLabel,
 }) => {
@@ -526,6 +528,16 @@ export const DocumentRequirementsManager: React.FC<DocumentRequirementsManagerPr
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenGenerator && (
+              <button
+                type="button"
+                onClick={onOpenGenerator}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 whitespace-nowrap transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Generator (24 Dokumen)</span>
+              </button>
+            )}
             {onOpenKm && (
               <button
                 type="button"
